@@ -11,6 +11,7 @@ from rich.panel import Panel
 from rich.prompt import Confirm, Prompt
 from rich.status import Status
 
+from forgex.cli.formatting import render_task_result
 from forgex.cli.welcome import show_welcome
 from forgex.core import ForgexApplication
 from forgex.core.exceptions import ForgexError
@@ -134,8 +135,7 @@ async def _interactive_session(workspace: Path) -> None:
                     )
                 )
 
-                if result is not None:
-                    console.print(result)
+                render_task_result(console, result)
 
             except ForgexError as exc:
                 console.print(f"[red]FORGEX error:[/red] {exc}")

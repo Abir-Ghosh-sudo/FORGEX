@@ -114,13 +114,15 @@ class ActionExecutor:
         target = str(action.get("target") or action.get("file") or action.get("path") or "").strip()
         content = action.get("content") if "content" in action else action.get("text")
 
+        if raw_type == "inspect":
+            return self._execute_inspect(workspace, target)
         if raw_type in {"create", "write", "add"}:
             return await self._execute_write(workspace, target, content, overwrite=False)
         if raw_type in {"modify", "edit", "update", "patch"}:
             return await self._execute_write(workspace, target, content, overwrite=True)
         if raw_type in {"delete", "remove"}:
             return await self._execute_delete(workspace, target)
-        if raw_type in {"command", "exec", "terminal", "run"}:
+        if raw_type in {"command", "exec", "terminal", "run", "test"}:
             command = target or str(action.get("command") or "").strip()
             return await self._execute_command(workspace, command)
 
@@ -139,6 +141,51 @@ class ActionExecutor:
             error=f"Unsupported action type: {raw_type}",
         )
 
+    def _execute_inspect(
+        self,
+        workspace: Path,
+        target_str: str,
+        max_bytes: int = 65536,
+    ) -> ActionExecutionResult:
+        """Read a workspace file or list a directory without modifying it."""
+        if not target_str:
+            return ActionExecutionResult("inspect", "", False, error="No inspect target specified.")
+        try:
+            target = self._resolve_target(workspace, target_str)
+            if not target.exists():
+                raise ActionExecutionError(f"Inspect target does not exist: {target_str}")
+            if target.is_dir():
+                entries = sorted(
+                    item.name + ("/" if item.is_dir() else "") for item in target.iterdir()
+                )
+                output = "\n".join(entries[:200])
+                if len(entries) > 200:
+                    output += f"\n... {len(entries) - 200} more entries omitted"
+                return ActionExecutionResult(
+                    "inspect",
+                    target_str,
+                    True,
+                    output=output or "(empty directory)",
+                    metadata={"entries": len(entries)},
+                )
+            if not target.is_file():
+                raise ActionExecutionError("Inspect target is not a regular file.")
+            with target.open("rb") as stream:
+                raw = stream.read(max_bytes + 1)
+            truncated = len(raw) > max_bytes
+            file_content = raw[:max_bytes].decode("utf-8", errors="replace")
+            if truncated:
+                file_content += "\n... [file content truncated]"
+            return ActionExecutionResult(
+                "inspect",
+                target_str,
+                True,
+                output=file_content,
+                metadata={"bytes_read": min(len(raw), max_bytes), "truncated": truncated},
+            )
+        except Exception as exc:
+            return ActionExecutionResult("inspect", target_str, False, error=str(exc))
+
     async def _execute_write(
         self,
         workspace: Path,
@@ -149,6 +196,13 @@ class ActionExecutor:
     ) -> ActionExecutionResult:
         if not target_str:
             return ActionExecutionResult("write", "", False, error="No target file specified.")
+        if content is None:
+            return ActionExecutionResult(
+                "write",
+                target_str,
+                False,
+                error="No file content supplied; provide the complete content field.",
+            )
         try:
             target = self._resolve_target(workspace, target_str)
             if not await self._request_file_approval(

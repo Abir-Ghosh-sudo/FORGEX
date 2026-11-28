@@ -19,11 +19,12 @@ CODER_PROMPT = PromptTemplate(
         '  "summary": "string",\n'
         '  "actions": [\n'
         "    {\n"
-        '      "type": "inspect|edit|create|delete|command|test|note",\n'
-        '      "target": "path-or-command",\n'
-        '      "reason": "string",\n'
-        '      "status": "planned|done|blocked",\n'
-        '      "details": "string"\n'
+        '      "type": "inspect|create|edit|delete|command|test|note",\n'
+        '      "target": "workspace-relative path or command",\n'
+        '      "content": "complete file content for create/edit; omit otherwise",\n'
+        '      "command": "command to run for command/test actions",\n'
+        '      "reason": "why this action is needed",\n'
+        '      "details": "additional explanation"\n'
         "    }\n"
         "  ],\n"
         '  "files_changed": ["path"],\n'
@@ -38,6 +39,11 @@ CODER_PROMPT = PromptTemplate(
         "Task:\n${task}\n\n"
         "Plan:\n${plan}\n\n"
         "Context and Tool Results:\n${context}\n\n"
+        "Only use supported action types. "
+        "For create/edit, include the COMPLETE intended file content in the content field. "
+        "Never claim a file changed unless the action result confirms it. "
+        "Use inspect before editing when file contents are not in context. "
+        "Use test only with a concrete command. "
         "Implement the next required work."
     ),
 )
