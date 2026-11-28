@@ -48,9 +48,7 @@ class TesterNode(AgentNode):
                     timeout_seconds=90.0,
                 )
                 result = await toolkit.run_tests(request)
-                output = "\n".join(
-                    part for part in (result.stdout, result.stderr) if part
-                )
+                output = "\n".join(part for part in (result.stdout, result.stderr) if part)
                 verified = bool(result.success)
                 report.update(
                     verified=verified,

@@ -68,9 +68,7 @@ class AgentRole:
                 if inspect.iscoroutinefunction(generate_fn):
                     response = await generate_fn(messages, agent=self.name)
                 else:
-                    response = await asyncio.to_thread(
-                        generate_fn, messages, agent=self.name
-                    )
+                    response = await asyncio.to_thread(generate_fn, messages, agent=self.name)
             if inspect.isawaitable(response):
                 response = await response
         except Exception as exc:

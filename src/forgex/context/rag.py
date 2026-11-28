@@ -13,13 +13,41 @@ from forgex.context.file_retrieval import FileRetriever
 
 _TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{1,}|[\u0980-\u09FF]{2,}")
 _IGNORED_SUFFIXES = {
-    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".zip", ".gz",
-    ".pyc", ".pyo", ".so", ".dll", ".exe", ".bin", ".lock",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
+    ".ico",
+    ".pdf",
+    ".zip",
+    ".gz",
+    ".pyc",
+    ".pyo",
+    ".so",
+    ".dll",
+    ".exe",
+    ".bin",
+    ".lock",
 }
 _IGNORED_DIRS = {
-    ".git", ".venv", "venv", "env", "__pycache__", "node_modules", "build",
-    "dist", "target", ".idea", ".vscode", ".pytest_cache", ".mypy_cache",
-    ".ruff_cache", ".next", ".nuxt", "coverage",
+    ".git",
+    ".venv",
+    "venv",
+    "env",
+    "__pycache__",
+    "node_modules",
+    "build",
+    "dist",
+    "target",
+    ".idea",
+    ".vscode",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".next",
+    ".nuxt",
+    "coverage",
 }
 
 
@@ -131,7 +159,9 @@ class WorkspaceRAG:
                 terms = self._tokens(chunk)
                 if not terms:
                     continue
-                overlap = sum(min(count, terms.get(term, 0)) for term, count in query_terms.items())
+                overlap = sum(
+                    min(count, terms.get(term, 0)) for term, count in query_terms.items()
+                )
                 if not overlap:
                     continue
                 precision = overlap / max(1, sum(query_terms.values()))
@@ -297,8 +327,7 @@ class ChromaRAG:
         if not chunks:
             return "No relevant repository context was found."
         return "\n\n".join(
-            f"[Source: {item.source} | chunk {item.chunk_index}]\n{item.text}"
-            for item in chunks
+            f"[Source: {item.source} | chunk {item.chunk_index}]\n{item.text}" for item in chunks
         )
 
 
