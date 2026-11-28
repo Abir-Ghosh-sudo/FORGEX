@@ -7,22 +7,28 @@ import re
 from pathlib import Path
 
 import typer
-from rich.console import Console
-from rich.markdown import Markdown
-from rich.panel import Panel
 from rich.prompt import Confirm, Prompt
 from rich.status import Status
 
 from forgex.cli.formatting import render_task_result
+from forgex.cli.ui.panels import (
+    render_assistant,
+    render_error,
+    render_help,
+    render_workspace,
+)
+from forgex.cli.ui.theme import CYAN, create_console
 from forgex.cli.welcome import show_welcome
 from forgex.core import ForgexApplication
 from forgex.core.exceptions import ForgexError
 
-console = Console()
+console = create_console()
 
 
 def _approve_terminal_request(request, decision) -> bool:
     """Ask the operator before running a policy-flagged command."""
+    from rich.panel import Panel
+
     command = " ".join(request.argv)
     console.print(
         Panel(
@@ -31,11 +37,15 @@ def _approve_terminal_request(request, decision) -> bool:
             border_style="yellow",
         )
     )
-    return Confirm.ask("Allow this command for this run?", default=False)
+    return Confirm.ask(
+        "Allow this command for this run?", default=False, console=console
+    )
 
 
 def _approve_file_action(operation: str, target: str) -> bool:
     """Ask the operator before an agent changes a workspace file."""
+    from rich.panel import Panel
+
     console.print(
         Panel(
             f"[bold]{operation.upper()}[/bold]  {target}",
@@ -43,32 +53,50 @@ def _approve_file_action(operation: str, target: str) -> bool:
             border_style="yellow",
         )
     )
-    return Confirm.ask("Allow this file change for this run?", default=False)
+    return Confirm.ask(
+        "Allow this file change for this run?", default=False, console=console
+    )
 
 
 EXIT_COMMANDS = {"/exit", "/quit", "/q"}
-HELP_COMMANDS = {"/help", "/h"}
-CLEAR_COMMANDS = {"/clear"}
+HELP_COMMANDS = {"/help", "/h", "/?"}
+CLEAR_COMMANDS = {"/clear", "/cls"}
 
-_CODING_INTENT = re.compile(
-    r"\b("
-    r"build|create|implement|write code|code|fix|debug|refactor|"
-    r"edit|modify|change|update|add feature|remove|delete|"
-    r"install|configure|run tests|test suite|optimi[sz]e|"
-    r"generate file|make a (?:website|app|api|project|script)"
-    r")\b",
+# Positive action phrases, rather than broad keywords such as "code" or "fix".
+# This keeps explanatory questions (for example, "How do I fix this?") in chat.
+_CODING_ACTION = re.compile(
+    r"(?:"
+    r"^(?:please\s+)?(?:build|create|implement|write|fix|debug|refactor|edit|modify|"
+    r"change|update|add|remove|delete|install|configure|optimi[sz]e|test|run)\b|"
+    r"\b(?:can you|could you|please|i want you to|i need you to)\s+"
+    r"(?:build|create|implement|write|fix|debug|refactor|edit|modify|change|update|"
+    r"add|remove|delete|install|configure|optimi[sz]e|test|run)\b|"
+    r"\b(?:make|generate)\s+(?:me\s+)?(?:a\s+)?(?:website|web app|app|api|project|"
+    r"script|file|component|feature)\b|"
+    r"\b(?:run tests|run the test suite|test this project)\b|"
+    r"\b(?:thik kor|thik kore de|thik kore dao|fix kore de|fix kore dao|"
+    r"banai de|baniye de|banao|toiri kor|likhe de|likhe dao|update kor|"
+    r"add kor|remove kor|delete kor|debug kor|refactor kor|push kor|push kore de)\b"
+    r")",
+    re.IGNORECASE,
+)
+_EXPLANATORY_QUESTION = re.compile(
+    r"^(?:how\b|what\b|why\b|when\b|where\b|who\b|which\b|explain\b|"
+    r"describe\b|tell me\b|ki\b|kivabe\b|keno\b|kokhon\b|"
+    r"how do i\b|how can i\b|what is\b|what are\b|why does\b|"
+    r"why is\b|i want to know\b)",
     re.IGNORECASE,
 )
 
 
 def _is_coding_request(message: str) -> bool:
-    """Separate coding tasks from ordinary questions and conversation."""
+    """Route explicit implementation commands to the coding workflow."""
     text = message.strip()
-    if not text:
+    if not text or text.startswith("/"):
         return False
-    if text.startswith(("/", "?", "what ", "why ", "how ", "when ", "where ")):
-        return bool(_CODING_INTENT.search(text))
-    return bool(_CODING_INTENT.search(text))
+    if _EXPLANATORY_QUESTION.search(text):
+        return False
+    return bool(_CODING_ACTION.search(text))
 
 
 def _response_text(response) -> str:
@@ -99,11 +127,12 @@ async def _answer_conversation(application, history, message: str) -> str:
             "role": "system",
             "content": (
                 "You are FORGEX, a helpful AI assistant. Answer the user's latest "
-                "message directly and naturally. Match the user's language. "
+                "message directly and naturally. Match the user's language, including "
+                "Bengali or Banglish when the user uses it. Keep the answer focused. "
                 "Do not invent actions, files, commands, test results, or repository "
                 "changes. If the user asks for an explanation, explain it; do not "
-                "start a coding workflow unless they clearly request code changes. "
-                "Be concise, accurate, and say when you are uncertain."
+                "claim to have inspected or changed the workspace. For coding tasks, "
+                "give accurate examples and state assumptions. Be concise and admit uncertainty."
             ),
         },
         *history[-10:],
@@ -125,37 +154,14 @@ async def _answer_conversation(application, history, message: str) -> str:
             {"role": "assistant", "content": answer},
         ]
     )
+    del history[:-20]
     return answer
 
 
 def _show_welcome(workspace: Path) -> None:
     """Display the branded startup screen and workspace details."""
     show_welcome(console)
-    console.print(
-        Panel(
-            f"[bold]Workspace:[/bold] {workspace}\n\n"
-            "[green]/help[/green]  Show available commands\n"
-            "[green]/clear[/green] Clear terminal screen\n"
-            "[green]/exit[/green]  End the session",
-            title="FORGEX Session",
-            border_style="#20DDF5",
-        )
-    )
-
-
-def _show_help() -> None:
-    """Display interactive command help."""
-    console.print(
-        Panel(
-            "[bold]Available commands[/bold]\n\n"
-            "[cyan]/help[/cyan]   Show this help message\n"
-            "[cyan]/clear[/cyan]  Clear the terminal\n"
-            "[cyan]/exit[/cyan]   Exit the session\n\n"
-            "[dim]Any other input is treated as a coding task.[/dim]",
-            title="Help",
-            border_style="#B13CFF",
-        )
-    )
+    render_workspace(console, workspace)
 
 
 async def _interactive_session(workspace: Path) -> None:
@@ -169,69 +175,64 @@ async def _interactive_session(workspace: Path) -> None:
     try:
         await application.start()
         _show_welcome(workspace)
-        conversation_history = []
+        conversation_history: list[dict[str, str]] = []
 
         while True:
             try:
-                instruction = Prompt.ask("\n[bold #20DDF5]forgex[/bold #20DDF5]").strip()
-
+                instruction = Prompt.ask(
+                    f"\n[{CYAN}]❯ forgex[/{CYAN}]",
+                    console=console,
+                ).strip()
             except (EOFError, KeyboardInterrupt):
-                console.print("\n[yellow]Ending session...[/yellow]")
+                console.print("\n[dim]Session interrupted. Goodbye.[/dim]")
                 break
 
             if not instruction:
                 continue
 
-            command = instruction.lower()
-
+            command = instruction.lower().strip()
             if command in EXIT_COMMANDS:
-                console.print("[dim]Goodbye![/dim]")
+                console.print("[dim]Goodbye. Keep building.[/dim]")
                 break
-
             if command in HELP_COMMANDS:
-                _show_help()
+                render_help(console)
                 continue
-
             if command in CLEAR_COMMANDS:
+                conversation_history.clear()
                 console.clear()
+                console.print("[dim]Conversation history cleared.[/dim]")
                 continue
-
-            console.print()
 
             try:
                 if not _is_coding_request(instruction):
                     with Status(
-                        "[#20DDF5]FORGEX is thinking...[/#20DDF5]",
+                        f"[{CYAN}]Thinking...[/{CYAN}]",
                         console=console,
                         spinner="dots",
                     ):
                         answer = await _answer_conversation(
                             application, conversation_history, instruction
                         )
-                    console.print(
-                        Panel(
-                            Markdown(answer),
-                            title="[bold #B13CFF]FORGEX[/bold #B13CFF]",
-                            border_style="#20DDF5",
-                        )
-                    )
+                    render_assistant(console, answer)
                     continue
 
                 with Status(
-                    "[#20DDF5]FORGEX is working on your code...[/#20DDF5]",
+                    f"[{CYAN}]Planning and working...[/{CYAN}]",
                     console=console,
                     spinner="dots",
                 ):
                     task = await application.task_manager.create_task(instruction)
                     result = await application.execute_task(task)
-
                 render_task_result(console, result)
 
             except ForgexError as exc:
-                console.print(f"[red]FORGEX error:[/red] {exc}")
-
+                render_error(console, str(exc), title="FORGEX")
             except Exception as exc:
-                console.print(f"[red]FORGEX error:[/red] {type(exc).__name__}: {exc}")
+                render_error(
+                    console,
+                    f"{type(exc).__name__}: {exc}",
+                    title="UNEXPECTED ERROR",
+                )
 
     finally:
         await application.shutdown()
@@ -253,23 +254,21 @@ def chat_command(
     """Start an interactive FORGEX coding session."""
     try:
         workspace = workspace.expanduser().resolve(strict=True)
-
         if not workspace.is_dir():
             raise typer.BadParameter("Workspace must be a directory.")
-
         asyncio.run(_interactive_session(workspace))
-
     except KeyboardInterrupt:
         console.print("\n[yellow]Session interrupted.[/yellow]")
         raise typer.Exit(code=130) from None
-
     except ForgexError as exc:
-        console.print(f"[red]FORGEX initialization failed:[/red] {exc}")
+        render_error(console, str(exc), title="INITIALIZATION FAILED")
         raise typer.Exit(code=1) from exc
-
     except typer.BadParameter:
         raise
-
     except Exception as exc:
-        console.print(f"[red]Unable to start chat:[/red] {type(exc).__name__}: {exc}")
+        render_error(
+            console,
+            f"{type(exc).__name__}: {exc}",
+            title="UNABLE TO START",
+        )
         raise typer.Exit(code=1) from exc

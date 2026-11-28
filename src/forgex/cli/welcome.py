@@ -1,4 +1,4 @@
-"""FORGEX terminal welcome screen."""
+"""Responsive FORGEX terminal welcome screen."""
 
 from __future__ import annotations
 
@@ -8,68 +8,82 @@ from rich.panel import Panel
 from rich.prompt import Prompt
 from rich.text import Text
 
-_ACCENT = "#B13CFF"  # FORGEX electric purple
-_HIGHLIGHT = "#20DDF5"  # FORGEX neon cyan
-_MUTED = "#A7B0C0"
-
-_GLYPHS = {
-    "F": ("█████", "██   ", "██   ", "████ ", "██   ", "██   ", "██   "),
-    "O": (" ███ ", "██ ██", "██ ██", "██ ██", "██ ██", "██ ██", " ███ "),
-    "R": ("████ ", "██ ██", "██ ██", "████ ", "███  ", "██ ██", "██ ██"),
-    "G": (" ███ ", "██ ██", "██   ", "██ ██", "██ ██", "██ ██", " ███ "),
-    "E": ("█████", "██   ", "██   ", "████ ", "██   ", "██   ", "█████"),
-    "X": ("██ ██", "██ ██", " ██ █ ", "  █  ", " ██ █ ", "██ ██", "██ ██"),
-}
+from forgex.cli.ui.theme import CYAN, PURPLE, SILVER
 
 
-def _build_wordmark() -> Group:
-    """Build a large, terminal-native FORGEX wordmark."""
-    rows: list[Text] = []
-    letters = "FORGEX"
-    for row_index in range(7):
-        line = Text()
-        for index, letter in enumerate(letters):
+def _build_wordmark(compact: bool = False) -> Text:
+    """Build a terminal-safe wordmark that adapts to narrow windows."""
+    wordmark = Text()
+    if compact:
+        wordmark.append("FORGE", style=f"bold {CYAN}")
+        wordmark.append("X", style=f"bold {PURPLE}")
+        return wordmark
+
+    glyphs = {
+        "F": ("█████", "██   ", "██   ", "████ ", "██   ", "██   ", "██   "),
+        "O": (" ███ ", "██ ██", "██ ██", "██ ██", "██ ██", "██ ██", " ███ "),
+        "R": ("████ ", "██ ██", "██ ██", "████ ", "███  ", "██ ██", "██ ██"),
+        "G": (" ███ ", "██ ██", "██   ", "██ ██", "██ ██", "██ ██", " ███ "),
+        "E": ("█████", "██   ", "██   ", "████ ", "██   ", "██   ", "█████"),
+        "X": ("██ ██", "██ ██", " ██ █", "  █  ", " ██ █", "██ ██", "██ ██"),
+    }
+    for row in range(7):
+        for index, letter in enumerate("FORGEX"):
             if index:
-                line.append("   ")
-            color = _HIGHLIGHT if index % 2 == 0 else _ACCENT
-            line.append(_GLYPHS[letter][row_index].replace("█", "██"), style=f"bold {color}")
-        rows.append(line)
-    return Group(*rows)
+                wordmark.append("   ")
+            color = CYAN if index % 2 == 0 else PURPLE
+            wordmark.append(
+                glyphs[letter][row].replace("█", "██"),
+                style=f"bold {color}",
+            )
+        if row != 6:
+            wordmark.append("\n")
+    return wordmark
 
 
 def show_welcome(console: Console | None = None, *, wait_for_enter: bool = True) -> None:
-    """Render the FORGEX terminal welcome screen."""
+    """Render the branded welcome screen without overflowing small terminals."""
     target = console or Console()
     target.clear()
 
-    eyebrow = Text("Welcome to the FORGEX terminal coding agent!", style=f"bold {_HIGHLIGHT}")
-    wordmark = _build_wordmark()
-    tagline = Text("Build beyond the ordinary.", style=f"bold {_HIGHLIGHT}")
-    description = Text("Plan  •  Code  •  Test  •  Improve", style=_MUTED)
+    compact = target.width < 92
+    wordmark = Align.center(_build_wordmark(compact=compact))
+    intro = Text("YOUR TERMINAL. YOUR CODEBASE. YOUR CONTROL.", style=f"bold {CYAN}")
+    tagline = Text("Build Beyond Code.", style=f"bold {PURPLE}")
+    workflow = Text("PLAN   •   CODE   •   TEST   •   IMPROVE", style=SILVER)
+    mascot = Text(
+        "   /\\_/\\\n  ( o.o )   FORGEX\n   > ^ <",
+        style=f"bold {CYAN}",
+    )
     content = Group(
-        Align.center(eyebrow),
+        Align.center(intro),
         Text(""),
-        Align.center(wordmark),
+        Align.center(mascot),
+        Text(""),
+        wordmark,
         Text(""),
         Align.center(tagline),
-        Align.center(description),
+        Align.center(workflow),
     )
     target.print(
         Panel(
             content,
-            title="[bold white]WELCOME[/bold white]",
-            subtitle=f"[{_HIGHLIGHT}]YOUR AI DEVELOPMENT PARTNER[/{_HIGHLIGHT}]",
-            border_style=_ACCENT,
+            title="[bold white] F O R G E X [/]",
+            subtitle=f"[{CYAN}]AI CODING AGENT[/{CYAN}]",
+            border_style=PURPLE,
             padding=(1, 2),
             expand=False,
         )
     )
     target.print()
-    prompt = Text("Press Enter to open your workspace", style=f"bold {_HIGHLIGHT}")
-    target.print(Align.center(prompt))
+    target.print(
+        Align.center(
+            Text("Press Enter to open your workspace", style=f"bold {CYAN}")
+        )
+    )
     if wait_for_enter:
         Prompt.ask(
-            f"[{_HIGHLIGHT}]Continue[/{_HIGHLIGHT}]",
+            f"[{CYAN}]Continue[/{CYAN}]",
             console=target,
             default="",
             show_default=False,

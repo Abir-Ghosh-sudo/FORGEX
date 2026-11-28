@@ -15,6 +15,10 @@ from forgex.cli.commands.chat import _answer_conversation, _is_coding_request
         "Explain how Python decorators work",
         "Why is my laptop slow?",
         "Tell me about REST APIs",
+        "How do I fix a bug in Python?",
+        "How can I update a package?",
+        "Kivabe Python e function likhi?",
+        "What does the fix command do?",
     ],
 )
 def test_general_questions_do_not_start_coding_workflow(message):
@@ -29,10 +33,22 @@ def test_general_questions_do_not_start_coding_workflow(message):
         "Refactor the database module",
         "Add feature for user login",
         "Run tests and fix failures",
+        "Can you build a website for me?",
+        "Please update the README",
+        "eta thik kore de",
+        "ei file ta update kor",
+        "amar jonno ekta app banao",
+        "code ta likhe dao",
+        "push kore de",
     ],
 )
 def test_explicit_coding_requests_start_coding_workflow(message):
     assert _is_coding_request(message) is True
+
+
+@pytest.mark.parametrize("message", ["/help", "/clear", "/exit"])
+def test_slash_commands_are_not_coding_tasks(message):
+    assert _is_coding_request(message) is False
 
 
 @pytest.mark.asyncio
@@ -47,12 +63,25 @@ async def test_conversation_uses_direct_model_and_keeps_history():
         model_manager = FakeModel()
 
     history = []
-    answer = await _answer_conversation(
-        FakeApplication(), history, "What is Python?"
-    )
+    answer = await _answer_conversation(FakeApplication(), history, "What is Python?")
 
     assert answer == "Python is a programming language."
     assert history == [
         {"role": "user", "content": "What is Python?"},
-        {"role": "assistant", "content": "Python is a programming language."},
+        {"role": "assistant", "content": "Python is a programming language.",
+        },
     ]
+
+
+@pytest.mark.asyncio
+async def test_conversation_history_is_bounded():
+    class FakeModel:
+        async def generate_async(self, messages, **kwargs):
+            return "Reply"
+
+    class FakeApplication:
+        model_manager = FakeModel()
+
+    history = [{"role": "user", "content": str(index)} for index in range(24)]
+    await _answer_conversation(FakeApplication(), history, "next")
+    assert len(history) == 20

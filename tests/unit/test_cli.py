@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typer.testing import CliRunner
+
 from forgex.cli.app import app
 
 
@@ -29,9 +30,21 @@ def test_welcome_screen_renders_forgex_branding():
     show_welcome(console, wait_for_enter=False)
     output = console.export_text()
 
-    assert "Welcome to the FORGEX terminal coding agent!" in output
-    assert "Build beyond the ordinary." in output
-    assert "Plan" in output
-    assert "Code" in output
+    assert "F O R G E X" in output
+    assert "Build Beyond Code." in output
+    assert "PLAN" in output
+    assert "CODE" in output
     assert "Press Enter to open your workspace" in output
-    assert "Press Enter to continue" not in output
+
+
+def test_welcome_screen_adapts_to_narrow_terminal():
+    from rich.console import Console
+
+    from forgex.cli.welcome import show_welcome
+
+    console = Console(record=True, width=60)
+    show_welcome(console, wait_for_enter=False)
+    output = console.export_text()
+
+    assert "FORGEX" in output
+    assert "AI CODING AGENT" in output
