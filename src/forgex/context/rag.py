@@ -175,7 +175,9 @@ class ChromaRAG:
             raise ValueError("Invalid chunk_size/chunk_overlap configuration.")
         self.workspace = Path(workspace).expanduser().resolve()
         if not self.workspace.is_dir():
-            raise NotADirectoryError(f"Workspace does not exist or is not a directory: {self.workspace}")
+            raise NotADirectoryError(
+                f"Workspace does not exist or is not a directory: {self.workspace}"
+            )
         try:
             import chromadb
         except ImportError as exc:
@@ -244,7 +246,9 @@ class ChromaRAG:
             return 0
         vectors = self.embeddings.embed_documents(docs)
         if len(vectors) != len(docs):
-            raise ValueError("Embedding provider returned a different number of vectors than documents.")
+            raise ValueError(
+                "Embedding provider returned a different number of vectors than documents."
+            )
         if vectors and any(len(vector) != len(vectors[0]) for vector in vectors):
             raise ValueError("Embedding provider returned inconsistent vector dimensions.")
         self.collection.upsert(ids=ids, documents=docs, embeddings=vectors, metadatas=metas)

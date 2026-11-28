@@ -11,9 +11,9 @@ from rich.prompt import Confirm
 from rich.status import Status
 
 from forgex.cli.formatting import render_task_result
+from forgex.cli.ui.theme import create_console
 from forgex.core import ForgexApplication
 from forgex.core.exceptions import ForgexError
-from forgex.cli.ui.theme import create_console
 
 console = create_console()
 

@@ -12,7 +12,6 @@ from rich.panel import Panel
 from rich.table import Table
 
 from forgex.cli.ui.theme import create_console
-
 from forgex.utils.paths import get_platform_name, normalize_path
 
 app = typer.Typer(
