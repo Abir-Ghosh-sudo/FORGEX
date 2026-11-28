@@ -11,6 +11,7 @@ from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from forgex.context.context_assembler import ContextAssembler
 from forgex.core.exceptions import ExecutionError, TaskCancelledError
 from forgex.core.task import ForgexTask, TaskManager, TaskStatus
 
@@ -321,6 +322,26 @@ class WorkflowOrchestrator:
             }
 
             try:
+                # Build real repository context before the first agent runs.
+                # RAG is bounded and failure-tolerant: the task can still run
+                # when a workspace contains unreadable or unsupported files.
+                try:
+                    assembler = ContextAssembler(self.workspace)
+                    repository_context = await asyncio.to_thread(
+                        assembler.assemble,
+                        task=task.prompt,
+                        max_tokens=8192,
+                    )
+                    metadata = dict(state.get("metadata") or {})
+                    metadata["context"] = repository_context
+                    metadata["context_sources"] = "workspace-rag"
+                    state["metadata"] = metadata
+                except Exception:
+                    logger.warning(
+                        "Repository context retrieval failed; continuing with task-only context.",
+                        exc_info=True,
+                    )
+
                 result = await self._compiled_graph.ainvoke(
                     state,
                     config=config,

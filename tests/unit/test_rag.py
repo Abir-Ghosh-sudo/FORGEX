@@ -1,4 +1,10 @@
-from forgex.context.rag import chunk_text
+"""Tests for workspace retrieval and RAG chunking."""
+
+from __future__ import annotations
+
+import pytest
+
+from forgex.context.rag import WorkspaceRAG, chunk_text
 
 
 def test_chunk_text_empty():
@@ -12,6 +18,37 @@ def test_chunk_text_preserves_content():
 
 
 def test_chunk_text_validates_overlap():
-    import pytest
     with pytest.raises(ValueError):
         chunk_text("abc", chunk_size=10, chunk_overlap=10)
+
+
+def test_workspace_rag_retrieves_relevant_source(tmp_path):
+    (tmp_path / "auth.py").write_text(
+        "def authenticate_user(token):\n    return verify_jwt(token)\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "billing.py").write_text(
+        "def calculate_invoice(items):\n    return sum(items)\n",
+        encoding="utf-8",
+    )
+
+    results = WorkspaceRAG(tmp_path).retrieve("authenticate user verify jwt", top_k=2)
+
+    assert results
+    assert results[0].source == "auth.py"
+    assert "verify_jwt" in results[0].text
+
+
+def test_workspace_rag_ignores_binary_and_large_files(tmp_path):
+    (tmp_path / "image.png").write_bytes(b"\x89PNG\r\n")
+    (tmp_path / "huge.py").write_text("x" * 600_000, encoding="utf-8")
+    (tmp_path / "small.py").write_text("def useful_function(): pass", encoding="utf-8")
+
+    results = WorkspaceRAG(tmp_path).retrieve("useful function", top_k=5)
+    assert results
+    assert {item.source for item in results} == {"small.py"}
+
+
+def test_workspace_rag_returns_no_results_for_unmatched_query(tmp_path):
+    (tmp_path / "app.py").write_text("def start_server(): pass", encoding="utf-8")
+    assert WorkspaceRAG(tmp_path).retrieve("quantum banana", top_k=3) == []

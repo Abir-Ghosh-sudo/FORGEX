@@ -37,9 +37,7 @@ def _approve_terminal_request(request, decision) -> bool:
             border_style="yellow",
         )
     )
-    return Confirm.ask(
-        "Allow this command for this run?", default=False, console=console
-    )
+    return Confirm.ask("Allow this command for this run?", default=False, console=console)
 
 
 def _approve_file_action(operation: str, target: str) -> bool:
@@ -53,9 +51,7 @@ def _approve_file_action(operation: str, target: str) -> bool:
             border_style="yellow",
         )
     )
-    return Confirm.ask(
-        "Allow this file change for this run?", default=False, console=console
-    )
+    return Confirm.ask("Allow this file change for this run?", default=False, console=console)
 
 
 EXIT_COMMANDS = {"/exit", "/quit", "/q"}

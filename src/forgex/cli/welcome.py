@@ -76,11 +76,7 @@ def show_welcome(console: Console | None = None, *, wait_for_enter: bool = True)
         )
     )
     target.print()
-    target.print(
-        Align.center(
-            Text("Press Enter to open your workspace", style=f"bold {CYAN}")
-        )
-    )
+    target.print(Align.center(Text("Press Enter to open your workspace", style=f"bold {CYAN}")))
     if wait_for_enter:
         Prompt.ask(
             f"[{CYAN}]Continue[/{CYAN}]",

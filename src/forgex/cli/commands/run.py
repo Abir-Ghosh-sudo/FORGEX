@@ -6,7 +6,6 @@ import asyncio
 from pathlib import Path
 
 import typer
-from rich.console import Console
 from rich.panel import Panel
 from rich.prompt import Confirm
 from rich.status import Status
@@ -14,8 +13,9 @@ from rich.status import Status
 from forgex.cli.formatting import render_task_result
 from forgex.core import ForgexApplication
 from forgex.core.exceptions import ForgexError
+from forgex.cli.ui.theme import create_console
 
-console = Console()
+console = create_console()
 
 
 def _approve_terminal_request(request, decision) -> bool:

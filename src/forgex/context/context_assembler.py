@@ -1,4 +1,4 @@
-"""Context assembly: builds bounded prompt context from repository snapshot."""
+"""Context assembly: builds bounded prompt context from repository retrieval."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from forgex.context.file_retrieval import FileRetriever
+from forgex.context.rag import WorkspaceRAG
 
 logger = logging.getLogger(__name__)
 
@@ -17,6 +18,7 @@ class ContextAssembler:
     def __init__(self, workspace: Path) -> None:
         self.workspace = Path(workspace).expanduser().resolve()
         self.retriever = FileRetriever(self.workspace)
+        self.rag = WorkspaceRAG(self.workspace)
 
     def assemble(
         self,
@@ -26,52 +28,66 @@ class ContextAssembler:
         symbols: dict[str, list[dict[str, Any]]] | None = None,
         max_tokens: int = 16384,
     ) -> str:
-        """Build a bounded context text for model prompts."""
-        parts: list[str] = []
+        """Build a bounded context text using focused files and relevant RAG chunks."""
         budget = max(512, max_tokens)
+        parts: list[str] = []
         used = 0
-
-        header = f"## Repository Context\nTask: {task}\nWorkspace: {self.workspace}\n"
+        header = (
+            "## Repository Context\n"
+            f"Task: {task}\n"
+            f"Workspace: {self.workspace}\n"
+            "Use the source labels below as evidence. Do not assume unseen files or APIs.\n"
+        )
         parts.append(header)
         used += self._estimate_tokens(header)
 
-        focus_files = focus_files or []
-        included: set[str] = set()
-
-        # Include symbol summary first
         if symbols:
             sym_text = self._format_symbols(symbols)
-            if sym_text:
-                cost = self._estimate_tokens(sym_text)
-                if used + cost <= budget:
-                    parts.append(sym_text)
-                    used += cost
+            cost = self._estimate_tokens(sym_text)
+            if sym_text and used + cost <= budget:
+                parts.append(sym_text)
+                used += cost
 
-        # Include focused file contents
-        for rel in focus_files:
-            if rel in included:
+        included: set[str] = set()
+        for relative in focus_files or []:
+            if relative in included:
                 continue
             try:
-                text = self.retriever.read(rel)
+                content = self.retriever.read(relative)
             except (OSError, ValueError):
-                # Invalid/out-of-workspace paths are ignored rather than read.
                 continue
-            file_block = f"\n### File: {rel}\n```\n{text}\n```\n"
-            cost = self._estimate_tokens(file_block)
-            if used + cost <= budget:
-                parts.append(file_block)
-                used += cost
-                included.add(rel)
-            else:
-                remaining = budget - used
-                if remaining > 200:
-                    truncated = text[: max(0, int(remaining * 4))]
-                    parts.append(f"\n### File: {rel} (truncated)\n```\n{truncated}\n```\n")
+            block = f"\n### Focus file: {relative}\n```\n{content}\n```\n"
+            cost = self._estimate_tokens(block)
+            if used + cost > budget:
                 break
+            parts.append(block)
+            used += cost
+            included.add(relative)
+
+        try:
+            retrieved = self.rag.retrieve(task, top_k=8)
+        except Exception:
+            logger.warning("Workspace retrieval failed; continuing without RAG.", exc_info=True)
+            retrieved = []
+
+        for chunk in retrieved:
+            if chunk.source in included:
+                continue
+            block = (
+                f"\n### Retrieved source: {chunk.source} "
+                f"(chunk {chunk.chunk_index}, relevance {chunk.score:.3f})\n"
+                f"```\n{chunk.text}\n```\n"
+            )
+            cost = self._estimate_tokens(block)
+            if used + cost > budget:
+                break
+            parts.append(block)
+            used += cost
+            included.add(chunk.source)
 
         result = "\n".join(parts)
         logger.debug(
-            "Context assembled: %d chars, ~%d tokens, %d files",
+            "Context assembled: %d chars, ~%d tokens, %d source files",
             len(result),
             used,
             len(included),
@@ -80,10 +96,11 @@ class ContextAssembler:
 
     @staticmethod
     def _format_symbols(symbols: dict[str, list[dict[str, Any]]]) -> str:
-        lines = ["## Symbols"]
+        lines = ["## Repository symbols"]
         count = 0
         for file_path, file_symbols in sorted(symbols.items()):
-            names = [s.get("name", "") for s in file_symbols[:10]]
+            names = [str(item.get("name", "")) for item in file_symbols[:10]]
+            names = [name for name in names if name]
             if names:
                 lines.append(f"- {file_path}: {', '.join(names)}")
                 count += len(names)
@@ -93,9 +110,7 @@ class ContextAssembler:
 
     @staticmethod
     def _estimate_tokens(text: str) -> int:
-        if not text:
-            return 0
-        return max(1, len(text) // 4)
+        return max(1, len(text) // 4) if text else 0
 
 
 __all__ = ["ContextAssembler"]

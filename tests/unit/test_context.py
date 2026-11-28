@@ -86,3 +86,21 @@ class TestFileRetrieverWorkspaceSecurity:
             retriever.delete(".", permanent=True, confirm=True)
 
         assert workspace.exists()
+
+
+
+def test_context_assembler_retrieves_relevant_workspace_files(tmp_path):
+    source = tmp_path / "auth.py"
+    source.write_text(
+        "def authenticate_user(token):\\n    return verify_jwt(token)\\n",
+        encoding="utf-8",
+    )
+
+    assembler = ContextAssembler(tmp_path)
+    context = assembler.assemble(
+        task="authenticate user verify jwt",
+        max_tokens=2048,
+    )
+
+    assert "Retrieved source: auth.py" in context
+    assert "verify_jwt" in context

@@ -70,9 +70,7 @@ def render_help(console: Console) -> None:
         f"[bold {PURPLE}]Give a task[/]: explicit requests to build, fix, edit, or test "
         "code use the coding workflow."
     )
-    console.print(
-        Panel(body, title=f"[bold {PURPLE}]COMMANDS & USAGE[/]", border_style=PURPLE)
-    )
+    console.print(Panel(body, title=f"[bold {PURPLE}]COMMANDS & USAGE[/]", border_style=PURPLE))
 
 
 __all__ = ["render_workspace", "render_assistant", "render_error", "render_help"]

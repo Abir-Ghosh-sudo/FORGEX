@@ -1,17 +1,26 @@
-"""Local-first retrieval augmented generation utilities for FORGEX.
-
-The vector backend and embedding model are injected by the caller. Chroma and
-LangChain integrations are optional; this module has no mandatory heavy deps.
-"""
+"""Local-first RAG utilities: lexical workspace retrieval plus optional Chroma vectors."""
 
 from __future__ import annotations
 
 import hashlib
+import re
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
 from forgex.context.file_retrieval import FileRetriever
+
+_TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{1,}|[\u0980-\u09FF]{2,}")
+_IGNORED_SUFFIXES = {
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".zip", ".gz",
+    ".pyc", ".pyo", ".so", ".dll", ".exe", ".bin", ".lock",
+}
+_IGNORED_DIRS = {
+    ".git", ".venv", "venv", "env", "__pycache__", "node_modules", "build",
+    "dist", "target", ".idea", ".vscode", ".pytest_cache", ".mypy_cache",
+    ".ruff_cache", ".next", ".nuxt", "coverage",
+}
 
 
 class EmbeddingFunction(Protocol):
@@ -66,8 +75,91 @@ def chunk_text(
     return chunks
 
 
+class WorkspaceRAG:
+    """Dependency-free, workspace-confined lexical retriever for coding context."""
+
+    def __init__(
+        self,
+        workspace: str | Path,
+        *,
+        chunk_size: int = 1200,
+        chunk_overlap: int = 160,
+        max_files: int = 600,
+        max_file_bytes: int = 512_000,
+    ) -> None:
+        self.retriever = FileRetriever(Path(workspace).expanduser().resolve())
+        self.workspace = self.retriever.workspace
+        self.chunk_size = chunk_size
+        self.chunk_overlap = chunk_overlap
+        self.max_files = max_files
+        self.max_file_bytes = max_file_bytes
+
+    @staticmethod
+    def _tokens(text: str) -> Counter[str]:
+        # Split snake_case identifiers so natural-language queries can match
+        # source symbols such as authenticate_user and verify_jwt.
+        tokens: list[str] = []
+        for token in _TOKEN_RE.findall(text):
+            tokens.extend(part for part in token.lower().split("_") if len(part) > 1)
+        return Counter(tokens)
+
+    def retrieve(self, query: str, *, top_k: int = 6) -> list[RetrievedChunk]:
+        """Retrieve relevant source chunks using normalized token overlap."""
+        if not query.strip():
+            return []
+        if top_k < 1:
+            raise ValueError("top_k must be positive.")
+        query_terms = self._tokens(query)
+        if not query_terms:
+            return []
+        candidates: list[tuple[float, RetrievedChunk]] = []
+        for relative in self.retriever.find("*", max_results=self.max_files):
+            path = self.workspace / relative
+            if path.suffix.lower() in _IGNORED_SUFFIXES:
+                continue
+            if any(part in _IGNORED_DIRS for part in Path(relative).parts):
+                continue
+            try:
+                if path.stat().st_size > self.max_file_bytes:
+                    continue
+                content = self.retriever.read(relative)
+            except (OSError, ValueError):
+                continue
+            for index, chunk in enumerate(
+                chunk_text(content, chunk_size=self.chunk_size, chunk_overlap=self.chunk_overlap)
+            ):
+                terms = self._tokens(chunk)
+                if not terms:
+                    continue
+                overlap = sum(min(count, terms.get(term, 0)) for term, count in query_terms.items())
+                if not overlap:
+                    continue
+                precision = overlap / max(1, sum(query_terms.values()))
+                coverage = overlap / max(1, sum(terms.values()))
+                score = precision * 0.8 + coverage * 0.2
+                candidates.append(
+                    (
+                        score,
+                        RetrievedChunk(chunk, relative, index, score),
+                    )
+                )
+        candidates.sort(key=lambda item: (-item[0], item[1].source, item[1].chunk_index))
+        return [item[1] for item in candidates[:top_k]]
+
+    def build_context(self, query: str, *, top_k: int = 6) -> str:
+        """Format retrieved chunks with explicit source labels."""
+        chunks = self.retrieve(query, top_k=top_k)
+        if not chunks:
+            return "No matching repository files were found for this query."
+        return "\n\n".join(
+            f"[Source: {chunk.source} | chunk {chunk.chunk_index} | relevance {chunk.score:.3f}]\n"
+            f"{chunk.text}"
+            for chunk in chunks
+        )
+
+
 class ChromaRAG:
-    """Workspace document index and similarity retriever backed by Chroma."""
+    """Persistent vector index with source-aware replacement and stale cleanup."""
 
     def __init__(
         self,
@@ -83,9 +175,7 @@ class ChromaRAG:
             raise ValueError("Invalid chunk_size/chunk_overlap configuration.")
         self.workspace = Path(workspace).expanduser().resolve()
         if not self.workspace.is_dir():
-            raise NotADirectoryError(
-                f"Workspace does not exist or is not a directory: {self.workspace}"
-            )
+            raise NotADirectoryError(f"Workspace does not exist or is not a directory: {self.workspace}")
         try:
             import chromadb
         except ImportError as exc:
@@ -96,61 +186,72 @@ class ChromaRAG:
         self.chunk_size = chunk_size
         self.chunk_overlap = chunk_overlap
         self.retriever = FileRetriever(self.workspace)
-        if persist_directory:
-            self.client = chromadb.PersistentClient(path=str(persist_directory))
-        else:
-            self.client = chromadb.Client()
+        self.client = (
+            chromadb.PersistentClient(path=str(persist_directory))
+            if persist_directory
+            else chromadb.Client()
+        )
         self.collection = self.client.get_or_create_collection(
             name=collection_name,
             metadata={"hnsw:space": "cosine"},
         )
 
     def ingest(self, paths: list[str] | None = None) -> int:
-        """Chunk and upsert workspace files; returns number of indexed chunks."""
+        """Upsert current chunks and remove superseded chunks for indexed sources."""
+        full_scan = paths is None
         selected = paths if paths is not None else list(self.retriever.find("*"))
         ids: list[str] = []
         docs: list[str] = []
         metas: list[dict[str, Any]] = []
-        for rel in selected:
-            path = (self.workspace / rel).resolve()
-            if not path.is_relative_to(self.workspace) or not path.is_file():
-                continue
+        selected_sources: set[str] = set()
+        for relative in selected:
             try:
-                content = path.read_text(encoding="utf-8", errors="replace")
-            except OSError:
+                resolved = self.retriever._resolve(relative, must_exist=True)
+                if not resolved.is_file:
+                    continue
+                source = resolved.relative.as_posix()
+                if any(part in _IGNORED_DIRS for part in Path(source).parts):
+                    continue
+                if resolved.absolute.suffix.lower() in _IGNORED_SUFFIXES:
+                    continue
+                if resolved.absolute.stat().st_size > 512_000:
+                    continue
+                content = self.retriever.read(source)
+            except (OSError, ValueError):
                 continue
-            chunks = chunk_text(
-                content,
-                chunk_size=self.chunk_size,
-                chunk_overlap=self.chunk_overlap,
-            )
-            for index, chunk in enumerate(chunks):
-                digest = hashlib.sha256(f"{rel}:{index}:{chunk}".encode()).hexdigest()
+            selected_sources.add(source)
+            for index, chunk in enumerate(
+                chunk_text(content, chunk_size=self.chunk_size, chunk_overlap=self.chunk_overlap)
+            ):
+                digest = hashlib.sha256(f"{source}:{index}:{chunk}".encode()).hexdigest()
                 ids.append(digest)
                 docs.append(chunk)
-                metas.append(
-                    {
-                        "source": str(path.relative_to(self.workspace)),
-                        "chunk_index": index,
-                    }
-                )
+                metas.append({"source": source, "chunk_index": index})
+
+        existing = self.collection.get(include=["metadatas"])
+        stale_ids: list[str] = []
+        for old_id, metadata in zip(
+            existing.get("ids") or [],
+            existing.get("metadatas") or [],
+            strict=False,
+        ):
+            source = str((metadata or {}).get("source", ""))
+            if source in selected_sources or (full_scan and source not in selected_sources):
+                stale_ids.append(old_id)
+        if stale_ids:
+            self.collection.delete(ids=stale_ids)
         if not docs:
             return 0
         vectors = self.embeddings.embed_documents(docs)
         if len(vectors) != len(docs):
-            raise ValueError(
-                "Embedding provider returned a different number of vectors than documents."
-            )
-        self.collection.upsert(
-            ids=ids,
-            documents=docs,
-            embeddings=vectors,
-            metadatas=metas,
-        )
+            raise ValueError("Embedding provider returned a different number of vectors than documents.")
+        if vectors and any(len(vector) != len(vectors[0]) for vector in vectors):
+            raise ValueError("Embedding provider returned inconsistent vector dimensions.")
+        self.collection.upsert(ids=ids, documents=docs, embeddings=vectors, metadatas=metas)
         return len(docs)
 
     def retrieve(self, query: str, *, top_k: int = 5) -> list[RetrievedChunk]:
-        """Return most relevant chunks, with repository-relative source metadata."""
+        """Return relevant chunks after validating their workspace-relative sources."""
         if not query.strip():
             raise ValueError("Query cannot be empty.")
         if top_k < 1:
@@ -166,15 +267,25 @@ class ChromaRAG:
         docs = (result.get("documents") or [[]])[0]
         metas = (result.get("metadatas") or [[]])[0]
         distances = (result.get("distances") or [[]])[0]
-        return [
-            RetrievedChunk(
-                text=doc,
-                source=meta.get("source", ""),
-                chunk_index=int(meta.get("chunk_index", 0)),
-                score=1.0 - float(distances[i]) if i < len(distances) else None,
+        chunks: list[RetrievedChunk] = []
+        for index, (doc, meta) in enumerate(zip(docs, metas, strict=False)):
+            source = str((meta or {}).get("source", ""))
+            if not source:
+                continue
+            try:
+                self.retriever._resolve(source, must_exist=True)
+            except (OSError, ValueError):
+                continue
+            distance = distances[index] if index < len(distances) else None
+            chunks.append(
+                RetrievedChunk(
+                    text=doc,
+                    source=source,
+                    chunk_index=int((meta or {}).get("chunk_index", 0)),
+                    score=1.0 - float(distance) if distance is not None else None,
+                )
             )
-            for i, (doc, meta) in enumerate(zip(docs, metas, strict=False))
-        ]
+        return chunks
 
     def build_context(self, query: str, *, top_k: int = 5) -> str:
         """Format retrieved chunks with explicit source labels for grounding."""
@@ -182,8 +293,15 @@ class ChromaRAG:
         if not chunks:
             return "No relevant repository context was found."
         return "\n\n".join(
-            f"[Source: {item.source} | chunk {item.chunk_index}]\n{item.text}" for item in chunks
+            f"[Source: {item.source} | chunk {item.chunk_index}]\n{item.text}"
+            for item in chunks
         )
 
 
-__all__ = ["ChromaRAG", "EmbeddingFunction", "RetrievedChunk", "chunk_text"]
+__all__ = [
+    "ChromaRAG",
+    "EmbeddingFunction",
+    "RetrievedChunk",
+    "WorkspaceRAG",
+    "chunk_text",
+]
