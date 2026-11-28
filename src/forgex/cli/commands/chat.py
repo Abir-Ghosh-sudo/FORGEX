@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.markdown import Markdown
 from rich.panel import Panel
 from rich.prompt import Confirm, Prompt
 from rich.status import Status
@@ -47,6 +49,83 @@ def _approve_file_action(operation: str, target: str) -> bool:
 EXIT_COMMANDS = {"/exit", "/quit", "/q"}
 HELP_COMMANDS = {"/help", "/h"}
 CLEAR_COMMANDS = {"/clear"}
+
+_CODING_INTENT = re.compile(
+    r"\b("
+    r"build|create|implement|write code|code|fix|debug|refactor|"
+    r"edit|modify|change|update|add feature|remove|delete|"
+    r"install|configure|run tests|test suite|optimi[sz]e|"
+    r"generate file|make a (?:website|app|api|project|script)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _is_coding_request(message: str) -> bool:
+    """Separate coding tasks from ordinary questions and conversation."""
+    text = message.strip()
+    if not text:
+        return False
+    if text.startswith(("/", "?", "what ", "why ", "how ", "when ", "where ")):
+        return bool(_CODING_INTENT.search(text))
+    return bool(_CODING_INTENT.search(text))
+
+
+def _response_text(response) -> str:
+    """Extract plain assistant text from supported model response types."""
+    if isinstance(response, str):
+        return response.strip()
+    text_value = getattr(response, "text", None)
+    if isinstance(text_value, str):
+        return text_value.strip()
+    content = getattr(response, "content", None)
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(response, dict):
+        for key in ("text", "content", "output"):
+            value = response.get(key)
+            if isinstance(value, str):
+                return value.strip()
+    return str(response).strip()
+
+
+async def _answer_conversation(application, history, message: str) -> str:
+    """Answer a non-coding chat turn without invoking the coding-agent graph."""
+    model = application.model_manager
+    if model is None:
+        raise RuntimeError("No model is configured. Run 'forgex model status' to check setup.")
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "You are FORGEX, a helpful AI assistant. Answer the user's latest "
+                "message directly and naturally. Match the user's language. "
+                "Do not invent actions, files, commands, test results, or repository "
+                "changes. If the user asks for an explanation, explain it; do not "
+                "start a coding workflow unless they clearly request code changes. "
+                "Be concise, accurate, and say when you are uncertain."
+            ),
+        },
+        *history[-10:],
+        {"role": "user", "content": message},
+    ]
+    generate = getattr(model, "generate_async", None)
+    if callable(generate):
+        response = await generate(messages, temperature=0.3, max_output_tokens=700)
+    else:
+        response = await asyncio.to_thread(
+            model.generate, messages, temperature=0.3, max_output_tokens=700
+        )
+    answer = _response_text(response)
+    if not answer:
+        raise RuntimeError("The model returned an empty response.")
+    history.extend(
+        [
+            {"role": "user", "content": message},
+            {"role": "assistant", "content": answer},
+        ]
+    )
+    return answer
 
 
 def _show_welcome(workspace: Path) -> None:
@@ -90,6 +169,7 @@ async def _interactive_session(workspace: Path) -> None:
     try:
         await application.start()
         _show_welcome(workspace)
+        conversation_history = []
 
         while True:
             try:
@@ -119,21 +199,31 @@ async def _interactive_session(workspace: Path) -> None:
             console.print()
 
             try:
+                if not _is_coding_request(instruction):
+                    with Status(
+                        "[#20DDF5]FORGEX is thinking...[/#20DDF5]",
+                        console=console,
+                        spinner="dots",
+                    ):
+                        answer = await _answer_conversation(
+                            application, conversation_history, instruction
+                        )
+                    console.print(
+                        Panel(
+                            Markdown(answer),
+                            title="[bold #B13CFF]FORGEX[/bold #B13CFF]",
+                            border_style="#20DDF5",
+                        )
+                    )
+                    continue
+
                 with Status(
-                    "[#20DDF5]FORGEX is working...[/#20DDF5]",
+                    "[#20DDF5]FORGEX is working on your code...[/#20DDF5]",
                     console=console,
                     spinner="dots",
                 ):
                     task = await application.task_manager.create_task(instruction)
                     result = await application.execute_task(task)
-
-                console.print(
-                    Panel(
-                        "[bold #20DDF5]Task execution finished.[/bold #20DDF5]",
-                        title="[bold #B13CFF]FORGEX[/bold #B13CFF]",
-                        border_style="#20DDF5",
-                    )
-                )
 
                 render_task_result(console, result)
 
@@ -141,7 +231,7 @@ async def _interactive_session(workspace: Path) -> None:
                 console.print(f"[red]FORGEX error:[/red] {exc}")
 
             except Exception as exc:
-                console.print(f"[red]Task failed:[/red] {type(exc).__name__}: {exc}")
+                console.print(f"[red]FORGEX error:[/red] {type(exc).__name__}: {exc}")
 
     finally:
         await application.shutdown()
