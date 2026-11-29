@@ -52,3 +52,28 @@ def test_workspace_rag_ignores_binary_and_large_files(tmp_path):
 def test_workspace_rag_returns_no_results_for_unmatched_query(tmp_path):
     (tmp_path / "app.py").write_text("def start_server(): pass", encoding="utf-8")
     assert WorkspaceRAG(tmp_path).retrieve("quantum banana", top_k=3) == []
+
+
+
+def test_workspace_rag_ignores_natural_language_stopwords(tmp_path):
+    (tmp_path / "auth.py").write_text(
+        "def authenticate_user(token): return verify_jwt(token)",
+        encoding="utf-8",
+    )
+    assert WorkspaceRAG(tmp_path).retrieve("how do I", top_k=5) == []
+
+
+def test_workspace_rag_prefers_rare_relevant_terms(tmp_path):
+    (tmp_path / "generic.py").write_text(
+        "def process_request(data): return data",
+        encoding="utf-8",
+    )
+    (tmp_path / "payments.py").write_text(
+        "def reconcile_payment_ledger(invoice_id): return invoice_id",
+        encoding="utf-8",
+    )
+    results = WorkspaceRAG(tmp_path).retrieve(
+        "please explain payment ledger", top_k=2
+    )
+    assert results
+    assert results[0].source == "payments.py"
