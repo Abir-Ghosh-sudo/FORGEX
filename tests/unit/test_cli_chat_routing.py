@@ -109,3 +109,23 @@ async def test_conversation_includes_relevant_repository_evidence(tmp_path):
 
     answer = await _answer_conversation(FakeApplication(), [], "authenticate user verify jwt")
     assert answer == "The authentication logic is in auth.py."
+
+
+@pytest.mark.asyncio
+async def test_conversation_omits_unrelated_repository_evidence(tmp_path):
+    (tmp_path / "auth.py").write_text(
+        "def authenticate_user(token):\\n    return verify_jwt(token)\\n",
+        encoding="utf-8",
+    )
+
+    class FakeModel:
+        async def generate_async(self, messages, **kwargs):
+            assert "Repository evidence" not in messages[0]["content"]
+            return "Quantum mechanics studies matter and energy at small scales."
+
+    class FakeApplication:
+        model_manager = FakeModel()
+        workspace = tmp_path
+
+    answer = await _answer_conversation(FakeApplication(), [], "Explain quantum mechanics")
+    assert answer.startswith("Quantum mechanics")
