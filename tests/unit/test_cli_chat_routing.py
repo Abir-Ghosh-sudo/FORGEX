@@ -56,7 +56,7 @@ async def test_conversation_uses_direct_model_and_keeps_history():
     class FakeModel:
         async def generate_async(self, messages, **kwargs):
             assert messages[-1] == {"role": "user", "content": "What is Python?"}
-            assert kwargs["max_output_tokens"] == 700
+            assert kwargs["max_output_tokens"] == 400
             return "Python is a programming language."
 
     class FakeApplication:
@@ -91,7 +91,7 @@ async def test_conversation_history_is_bounded():
 async def test_conversation_includes_relevant_repository_evidence(tmp_path):
     source = tmp_path / "auth.py"
     source.write_text(
-        "def authenticate_user(token):\\n    return verify_jwt(token)\\n",
+        "def authenticate_user(token):\n    return verify_jwt(token)\n",
         encoding="utf-8",
     )
 
@@ -114,7 +114,7 @@ async def test_conversation_includes_relevant_repository_evidence(tmp_path):
 @pytest.mark.asyncio
 async def test_conversation_omits_unrelated_repository_evidence(tmp_path):
     (tmp_path / "auth.py").write_text(
-        "def authenticate_user(token):\\n    return verify_jwt(token)\\n",
+        "def authenticate_user(token):\n    return verify_jwt(token)\n",
         encoding="utf-8",
     )
 
