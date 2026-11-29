@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -29,6 +30,12 @@ _IGNORED_SUFFIXES = {
     ".exe",
     ".bin",
     ".lock",
+}
+_QUERY_STOPWORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does",
+    "for", "from", "how", "i", "in", "is", "it", "me", "of", "on", "or",
+    "please", "the", "this", "to", "what", "when", "where", "which", "why",
+    "with", "you", "your",
 }
 _IGNORED_DIRS = {
     ".git",
@@ -139,6 +146,9 @@ class WorkspaceRAG:
         if top_k < 1:
             raise ValueError("top_k must be positive.")
         query_terms = self._tokens(query)
+        query_terms = Counter(
+            {term: count for term, count in query_terms.items() if term not in _QUERY_STOPWORDS}
+        )
         if not query_terms:
             return []
         if self._index is None:
@@ -167,14 +177,38 @@ class WorkspaceRAG:
                         indexed.append((relative, index, chunk, terms))
             self._index = indexed
 
+        document_count = max(1, len(self._index))
+        document_frequency: Counter[str] = Counter()
+        for _relative, _index, _chunk, terms in self._index:
+            document_frequency.update(terms.keys())
+
+        query_weight = {
+            term: count * (
+                1.0 + math.log(
+                    1.0 + (document_count - document_frequency.get(term, 0) + 0.5)
+                    / (document_frequency.get(term, 0) + 0.5)
+                )
+            )
+            for term, count in query_terms.items()
+        }
+        total_query_weight = sum(query_weight.values())
         candidates: list[tuple[float, RetrievedChunk]] = []
         for relative, index, chunk, terms in self._index:
-            overlap = sum(min(count, terms.get(term, 0)) for term, count in query_terms.items())
-            if not overlap:
+            matched = {
+                term: min(count, terms.get(term, 0))
+                for term, count in query_terms.items()
+                if terms.get(term, 0)
+            }
+            if not matched:
                 continue
-            precision = overlap / max(1, sum(query_terms.values()))
-            coverage = overlap / max(1, sum(terms.values()))
-            score = precision * 0.8 + coverage * 0.2
+            matched_weight = sum(
+                query_weight[term] * matched_count for term, matched_count in matched.items()
+            )
+            precision = matched_weight / max(1e-9, total_query_weight)
+            coverage = sum(matched.values()) / max(1, sum(terms.values()))
+            path_terms = self._tokens(relative)
+            filename_bonus = 0.08 if any(term in path_terms for term in query_terms) else 0.0
+            score = min(1.0, precision * 0.9 + coverage * 0.1 + filename_bonus)
             candidates.append((score, RetrievedChunk(chunk, relative, index, score)))
         candidates.sort(key=lambda item: (-item[0], item[1].source, item[1].chunk_index))
         return [item[1] for item in candidates[:top_k]]
