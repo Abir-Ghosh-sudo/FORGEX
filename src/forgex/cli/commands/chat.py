@@ -124,7 +124,11 @@ async def _answer_conversation(application, history, message: str) -> str:
     workspace = getattr(application, "workspace", None)
     if workspace is not None:
         try:
-            chunks = WorkspaceRAG(workspace).retrieve(message, top_k=4)
+            chunks = [
+                chunk
+                for chunk in WorkspaceRAG(workspace).retrieve(message, top_k=4)
+                if chunk.score is not None and chunk.score >= 0.12
+            ]
             if chunks:
                 repository_context = (
                     "\n\nRepository evidence (partial retrieval; "
