@@ -21,6 +21,7 @@ from forgex.cli.ui.theme import CYAN, create_console
 from forgex.cli.welcome import show_welcome
 from forgex.core import ForgexApplication
 from forgex.core.exceptions import ForgexError
+from forgex.context.rag import WorkspaceRAG
 
 console = create_console()
 
@@ -114,23 +115,46 @@ def _response_text(response) -> str:
 
 
 async def _answer_conversation(application, history, message: str) -> str:
-    """Answer a non-coding chat turn without invoking the coding-agent graph."""
+    """Answer a non-coding chat turn with optional workspace-grounded context."""
     model = application.model_manager
     if model is None:
         raise RuntimeError("No model is configured. Run 'forgex model status' to check setup.")
+
+    repository_context = ""
+    workspace = getattr(application, "workspace", None)
+    if workspace is not None:
+        try:
+            chunks = WorkspaceRAG(workspace).retrieve(message, top_k=4)
+            if chunks:
+                repository_context = (
+                    "\n\nRepository evidence (partial retrieval; "
+                    "do not assume this represents the whole project):\n"
+                    + "\n\n".join(
+                        f"[Source: {chunk.source}]\n{chunk.text}" for chunk in chunks
+                    )
+                )
+        except Exception:
+            # General conversation must remain available if repository retrieval fails.
+            repository_context = ""
+
+    system_prompt = (
+        "You are FORGEX, a reliable AI assistant and coding companion. "
+        "Answer the latest user message directly, accurately, and naturally. "
+        "Match the user's language, including Bengali or Banglish. "
+        "Use clear steps and concrete examples when helpful. "
+        "Never invent facts, APIs, file contents, command results, or completed actions. "
+        "When repository evidence is supplied, use it for project-specific claims and "
+        "mention source paths when useful; do not treat partial retrieval as a full audit. "
+        "If evidence is insufficient, state what is unknown and ask one focused question. "
+        "For general knowledge, distinguish established facts from assumptions. "
+        "Do not claim to run commands, tests, or modify files unless tools did so. "
+        "Avoid generic filler and answer the exact question."
+    )
+    if repository_context:
+        system_prompt += repository_context
+
     messages = [
-        {
-            "role": "system",
-            "content": (
-                "You are FORGEX, a helpful AI assistant. Answer the user's latest "
-                "message directly and naturally. Match the user's language, including "
-                "Bengali or Banglish when the user uses it. Keep the answer focused. "
-                "Do not invent actions, files, commands, test results, or repository "
-                "changes. If the user asks for an explanation, explain it; do not "
-                "claim to have inspected or changed the workspace. For coding tasks, "
-                "give accurate examples and state assumptions. Be concise and admit uncertainty."
-            ),
-        },
+        {"role": "system", "content": system_prompt},
         *history[-10:],
         {"role": "user", "content": message},
     ]
@@ -152,7 +176,6 @@ async def _answer_conversation(application, history, message: str) -> str:
     )
     del history[:-20]
     return answer
-
 
 def _show_welcome(workspace: Path) -> None:
     """Display the branded startup screen and workspace details."""

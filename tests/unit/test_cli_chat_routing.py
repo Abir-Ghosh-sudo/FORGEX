@@ -85,3 +85,27 @@ async def test_conversation_history_is_bounded():
     history = [{"role": "user", "content": str(index)} for index in range(24)]
     await _answer_conversation(FakeApplication(), history, "next")
     assert len(history) == 20
+
+
+@pytest.mark.asyncio
+async def test_conversation_includes_relevant_repository_evidence(tmp_path):
+    source = tmp_path / "auth.py"
+    source.write_text(
+        "def authenticate_user(token):\\n    return verify_jwt(token)\\n",
+        encoding="utf-8",
+    )
+
+    class FakeModel:
+        async def generate_async(self, messages, **kwargs):
+            system = messages[0]["content"]
+            assert "[Source: auth.py]" in system
+            assert "verify_jwt" in system
+            assert "Never invent facts" in system
+            return "The authentication logic is in auth.py."
+
+    class FakeApplication:
+        model_manager = FakeModel()
+        workspace = tmp_path
+
+    answer = await _answer_conversation(FakeApplication(), [], "authenticate user verify jwt")
+    assert answer == "The authentication logic is in auth.py."
