@@ -156,7 +156,11 @@ class WorkspaceRAG:
                 except (OSError, ValueError):
                     continue
                 for index, chunk in enumerate(
-                    chunk_text(content, chunk_size=self.chunk_size, chunk_overlap=self.chunk_overlap)
+                    chunk_text(
+                        content,
+                        chunk_size=self.chunk_size,
+                        chunk_overlap=self.chunk_overlap,
+                    )
                 ):
                     terms = self._tokens(chunk)
                     if terms:
