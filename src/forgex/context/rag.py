@@ -159,9 +159,7 @@ class WorkspaceRAG:
                 terms = self._tokens(chunk)
                 if not terms:
                     continue
-                overlap = sum(
-                    min(count, terms.get(term, 0)) for term, count in query_terms.items()
-                )
+                overlap = sum(min(count, terms.get(term, 0)) for term, count in query_terms.items())
                 if not overlap:
                     continue
                 precision = overlap / max(1, sum(query_terms.values()))
