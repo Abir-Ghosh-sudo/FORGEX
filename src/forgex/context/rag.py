@@ -121,6 +121,7 @@ class WorkspaceRAG:
         self.chunk_overlap = chunk_overlap
         self.max_files = max_files
         self.max_file_bytes = max_file_bytes
+        self._index: list[tuple[str, int, str, Counter[str]]] | None = None
 
     @staticmethod
     def _tokens(text: str) -> Counter[str]:
@@ -140,39 +141,43 @@ class WorkspaceRAG:
         query_terms = self._tokens(query)
         if not query_terms:
             return []
+        if self._index is None:
+            indexed: list[tuple[str, int, str, Counter[str]]] = []
+            for relative in self.retriever.find("*", max_results=self.max_files):
+                path = self.workspace / relative
+                if path.suffix.lower() in _IGNORED_SUFFIXES:
+                    continue
+                if any(part in _IGNORED_DIRS for part in Path(relative).parts):
+                    continue
+                try:
+                    if path.stat().st_size > self.max_file_bytes:
+                        continue
+                    content = self.retriever.read(relative)
+                except (OSError, ValueError):
+                    continue
+                for index, chunk in enumerate(
+                    chunk_text(content, chunk_size=self.chunk_size, chunk_overlap=self.chunk_overlap)
+                ):
+                    terms = self._tokens(chunk)
+                    if terms:
+                        indexed.append((relative, index, chunk, terms))
+            self._index = indexed
+
         candidates: list[tuple[float, RetrievedChunk]] = []
-        for relative in self.retriever.find("*", max_results=self.max_files):
-            path = self.workspace / relative
-            if path.suffix.lower() in _IGNORED_SUFFIXES:
+        for relative, index, chunk, terms in self._index:
+            overlap = sum(min(count, terms.get(term, 0)) for term, count in query_terms.items())
+            if not overlap:
                 continue
-            if any(part in _IGNORED_DIRS for part in Path(relative).parts):
-                continue
-            try:
-                if path.stat().st_size > self.max_file_bytes:
-                    continue
-                content = self.retriever.read(relative)
-            except (OSError, ValueError):
-                continue
-            for index, chunk in enumerate(
-                chunk_text(content, chunk_size=self.chunk_size, chunk_overlap=self.chunk_overlap)
-            ):
-                terms = self._tokens(chunk)
-                if not terms:
-                    continue
-                overlap = sum(min(count, terms.get(term, 0)) for term, count in query_terms.items())
-                if not overlap:
-                    continue
-                precision = overlap / max(1, sum(query_terms.values()))
-                coverage = overlap / max(1, sum(terms.values()))
-                score = precision * 0.8 + coverage * 0.2
-                candidates.append(
-                    (
-                        score,
-                        RetrievedChunk(chunk, relative, index, score),
-                    )
-                )
+            precision = overlap / max(1, sum(query_terms.values()))
+            coverage = overlap / max(1, sum(terms.values()))
+            score = precision * 0.8 + coverage * 0.2
+            candidates.append((score, RetrievedChunk(chunk, relative, index, score)))
         candidates.sort(key=lambda item: (-item[0], item[1].source, item[1].chunk_index))
         return [item[1] for item in candidates[:top_k]]
+
+    def refresh(self) -> None:
+        """Discard the in-memory index so the next retrieval sees workspace changes."""
+        self._index = None
 
     def build_context(self, query: str, *, top_k: int = 6) -> str:
         """Format retrieved chunks with explicit source labels."""
