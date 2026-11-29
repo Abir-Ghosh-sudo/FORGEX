@@ -112,8 +112,8 @@ class WorkspaceRAG:
         *,
         chunk_size: int = 1200,
         chunk_overlap: int = 160,
-        max_files: int = 600,
-        max_file_bytes: int = 512_000,
+        max_files: int = 200,
+        max_file_bytes: int = 128_000,
     ) -> None:
         self.retriever = FileRetriever(Path(workspace).expanduser().resolve())
         self.workspace = self.retriever.workspace
