@@ -124,9 +124,13 @@ async def _answer_conversation(application, history, message: str) -> str:
     workspace = getattr(application, "workspace", None)
     if workspace is not None:
         try:
+            rag = getattr(application, "_workspace_rag", None)
+            if rag is None:
+                rag = WorkspaceRAG(workspace)
+                application._workspace_rag = rag
             chunks = [
                 chunk
-                for chunk in WorkspaceRAG(workspace).retrieve(message, top_k=4)
+                for chunk in rag.retrieve(message, top_k=4)
                 if chunk.score is not None and chunk.score >= 0.12
             ]
             if chunks:
@@ -162,10 +166,10 @@ async def _answer_conversation(application, history, message: str) -> str:
     ]
     generate = getattr(model, "generate_async", None)
     if callable(generate):
-        response = await generate(messages, temperature=0.3, max_output_tokens=700)
+        response = await generate(messages, temperature=0.2, max_output_tokens=400)
     else:
         response = await asyncio.to_thread(
-            model.generate, messages, temperature=0.3, max_output_tokens=700
+            model.generate, messages, temperature=0.2, max_output_tokens=400
         )
     answer = _response_text(response)
     if not answer:
@@ -244,6 +248,9 @@ async def _interactive_session(workspace: Path) -> None:
                 ):
                     task = await application.task_manager.create_task(instruction)
                     result = await application.execute_task(task)
+                cached_rag = getattr(application, "_workspace_rag", None)
+                if cached_rag is not None:
+                    cached_rag.refresh()
                 render_task_result(console, result)
 
             except ForgexError as exc:
