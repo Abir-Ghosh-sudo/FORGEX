@@ -19,9 +19,9 @@ from forgex.cli.ui.panels import (
 )
 from forgex.cli.ui.theme import CYAN, create_console
 from forgex.cli.welcome import show_welcome
+from forgex.context.rag import WorkspaceRAG
 from forgex.core import ForgexApplication
 from forgex.core.exceptions import ForgexError
-from forgex.context.rag import WorkspaceRAG
 
 console = create_console()
 
