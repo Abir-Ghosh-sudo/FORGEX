@@ -164,13 +164,22 @@ async def _answer_conversation(application, history, message: str) -> str:
         *history[-10:],
         {"role": "user", "content": message},
     ]
+    # Small local models are slow at long generations, but a 400-token hard
+    # limit truncates useful explanations and code-oriented answers. Respect
+    # the user's configured budget while keeping interactive chat bounded.
+    model_settings = getattr(model, "settings", None)
+    configured_output_tokens = getattr(model_settings, "max_output_tokens", 768)
+    try:
+        output_tokens = min(768, max(256, int(configured_output_tokens)))
+    except (TypeError, ValueError):
+        output_tokens = 768
+
     generate = getattr(model, "generate_async", None)
+    generation_options = {"temperature": 0.2, "max_output_tokens": output_tokens}
     if callable(generate):
-        response = await generate(messages, temperature=0.2, max_output_tokens=400)
+        response = await generate(messages, **generation_options)
     else:
-        response = await asyncio.to_thread(
-            model.generate, messages, temperature=0.2, max_output_tokens=400
-        )
+        response = await asyncio.to_thread(model.generate, messages, **generation_options)
     answer = _response_text(response)
     if not answer:
         raise RuntimeError("The model returned an empty response.")
