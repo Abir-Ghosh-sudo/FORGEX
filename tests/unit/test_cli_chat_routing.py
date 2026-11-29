@@ -56,7 +56,7 @@ async def test_conversation_uses_direct_model_and_keeps_history():
     class FakeModel:
         async def generate_async(self, messages, **kwargs):
             assert messages[-1] == {"role": "user", "content": "What is Python?"}
-            assert kwargs["max_output_tokens"] == 400
+            assert kwargs["max_output_tokens"] == 768
             return "Python is a programming language."
 
     class FakeApplication:
@@ -71,6 +71,25 @@ async def test_conversation_uses_direct_model_and_keeps_history():
         {"role": "assistant", "content": "Python is a programming language.",
         },
     ]
+
+
+@pytest.mark.asyncio
+async def test_conversation_respects_configured_output_budget_with_interactive_cap():
+    class FakeModel:
+        class Settings:
+            max_output_tokens = 512
+
+        settings = Settings()
+
+        async def generate_async(self, messages, **kwargs):
+            assert kwargs["max_output_tokens"] == 512
+            return "A complete answer."
+
+    class FakeApplication:
+        model_manager = FakeModel()
+
+    answer = await _answer_conversation(FakeApplication(), [], "Explain this carefully")
+    assert answer == "A complete answer."
 
 
 @pytest.mark.asyncio
