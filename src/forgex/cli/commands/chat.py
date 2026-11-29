@@ -133,9 +133,7 @@ async def _answer_conversation(application, history, message: str) -> str:
                 repository_context = (
                     "\n\nRepository evidence (partial retrieval; "
                     "do not assume this represents the whole project):\n"
-                    + "\n\n".join(
-                        f"[Source: {chunk.source}]\n{chunk.text}" for chunk in chunks
-                    )
+                    + "\n\n".join(f"[Source: {chunk.source}]\n{chunk.text}" for chunk in chunks)
                 )
         except Exception:
             # General conversation must remain available if repository retrieval fails.
