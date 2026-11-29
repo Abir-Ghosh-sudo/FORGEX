@@ -95,7 +95,9 @@ class OllamaProvider(BaseModelProvider):
                 total_tokens=self._safe_total(data),
                 raw=data,
             )
-        except ModelNotFoundError:
+        except (ModelNotFoundError, ModelInferenceError):
+            # Do not repeat a failed HTTP generation through the CLI. That can
+            # add a second full model timeout and make one user turn appear hung.
             raise
         except Exception as http_exc:
             logger.debug("Ollama HTTP generation failed, trying CLI: %s", http_exc)
