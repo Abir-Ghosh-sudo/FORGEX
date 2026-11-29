@@ -183,6 +183,7 @@ async def _answer_conversation(application, history, message: str) -> str:
     del history[:-20]
     return answer
 
+
 def _show_welcome(workspace: Path) -> None:
     """Display the branded startup screen and workspace details."""
     show_welcome(console)
