@@ -77,3 +77,19 @@ def test_workspace_rag_prefers_rare_relevant_terms(tmp_path):
     )
     assert results
     assert results[0].source == "payments.py"
+
+
+
+def test_workspace_rag_refresh_rebuilds_cached_document_frequencies(tmp_path):
+    source = tmp_path / "auth.py"
+    source.write_text("def authenticate_user(): pass", encoding="utf-8")
+    rag = WorkspaceRAG(tmp_path)
+    assert rag.retrieve("authenticate user")
+    assert rag._document_frequency is not None
+
+    source.write_text("def authorize_payment(): pass", encoding="utf-8")
+    rag.refresh()
+
+    assert rag.retrieve("authorize payment")
+    assert "authorize" in rag._document_frequency
+    assert "authenticate" not in rag._document_frequency
