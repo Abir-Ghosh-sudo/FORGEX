@@ -267,9 +267,7 @@ class WorkflowOrchestrator:
 
         if failures:
             message = " ".join(failures)
-            raise ExecutionError(
-                "Workflow did not pass its completion checks: " + message
-            )
+            raise ExecutionError("Workflow did not pass its completion checks: " + message)
 
     async def execute(
         self,
