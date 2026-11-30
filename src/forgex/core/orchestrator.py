@@ -243,6 +243,31 @@ class WorkflowOrchestrator:
 
         return self._compiled_graph
 
+    @staticmethod
+    def _validate_final_state(result: Mapping[str, Any]) -> None:
+        """Prevent incomplete or unverified agent workflows from reporting success."""
+        failures: list[str] = []
+        review = result.get("review")
+        if isinstance(review, Mapping) and review.get("approved") is False:
+            failures.append("Code review did not approve the implementation.")
+
+        implementation = result.get("implementation")
+        if isinstance(implementation, Mapping):
+            blockers = implementation.get("blockers") or []
+            if blockers:
+                failures.append(
+                    "Implementation has unresolved blockers: "
+                    + "; ".join(str(item) for item in blockers)
+                )
+
+        report = result.get("test_report")
+        if isinstance(report, Mapping) and report.get("verified") is not True:
+            summary = str(report.get("summary") or "Test verification did not pass.")
+            failures.append(f"Implementation remains unverified: {summary}")
+
+        if failures:
+            raise ExecutionError("Workflow did not pass its completion checks: " + " ".join(failures))
+
     async def execute(
         self,
         task: ForgexTask,
@@ -352,6 +377,8 @@ class WorkflowOrchestrator:
 
                 if not isinstance(result, dict):
                     raise ExecutionError("Workflow returned an invalid state.")
+
+                self._validate_final_state(result)
 
                 await self.task_manager.complete_task(
                     task.task_id,
