@@ -159,6 +159,7 @@ class WorkspaceRAG:
         self.max_files = max_files
         self.max_file_bytes = max_file_bytes
         self._index: list[tuple[str, int, str, Counter[str]]] | None = None
+        self._document_frequency: Counter[str] | None = None
 
     @staticmethod
     def _tokens(text: str) -> Counter[str]:
@@ -206,11 +207,12 @@ class WorkspaceRAG:
                     if terms:
                         indexed.append((relative, index, chunk, terms))
             self._index = indexed
+            self._document_frequency = Counter()
+            for _relative, _index, _chunk, terms in indexed:
+                self._document_frequency.update(terms.keys())
 
         document_count = max(1, len(self._index))
-        document_frequency: Counter[str] = Counter()
-        for _relative, _index, _chunk, terms in self._index:
-            document_frequency.update(terms.keys())
+        document_frequency = self._document_frequency or Counter()
 
         query_weight = {
             term: count
@@ -249,6 +251,7 @@ class WorkspaceRAG:
     def refresh(self) -> None:
         """Discard the in-memory index so the next retrieval sees workspace changes."""
         self._index = None
+        self._document_frequency = None
 
     def build_context(self, query: str, *, top_k: int = 6) -> str:
         """Format retrieved chunks with explicit source labels."""
