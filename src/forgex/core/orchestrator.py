@@ -266,7 +266,10 @@ class WorkflowOrchestrator:
             failures.append(f"Implementation remains unverified: {summary}")
 
         if failures:
-            raise ExecutionError("Workflow did not pass its completion checks: " + " ".join(failures))
+            message = " ".join(failures)
+            raise ExecutionError(
+                "Workflow did not pass its completion checks: " + message
+            )
 
     async def execute(
         self,
