@@ -32,10 +32,40 @@ _IGNORED_SUFFIXES = {
     ".lock",
 }
 _QUERY_STOPWORDS = {
-    "a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does",
-    "for", "from", "how", "i", "in", "is", "it", "me", "of", "on", "or",
-    "please", "the", "this", "to", "what", "when", "where", "which", "why",
-    "with", "you", "your",
+    "a",
+    "an",
+    "and",
+    "are",
+    "as",
+    "at",
+    "be",
+    "by",
+    "can",
+    "do",
+    "does",
+    "for",
+    "from",
+    "how",
+    "i",
+    "in",
+    "is",
+    "it",
+    "me",
+    "of",
+    "on",
+    "or",
+    "please",
+    "the",
+    "this",
+    "to",
+    "what",
+    "when",
+    "where",
+    "which",
+    "why",
+    "with",
+    "you",
+    "your",
 }
 _IGNORED_DIRS = {
     ".git",
@@ -183,9 +213,12 @@ class WorkspaceRAG:
             document_frequency.update(terms.keys())
 
         query_weight = {
-            term: count * (
-                1.0 + math.log(
-                    1.0 + (document_count - document_frequency.get(term, 0) + 0.5)
+            term: count
+            * (
+                1.0
+                + math.log(
+                    1.0
+                    + (document_count - document_frequency.get(term, 0) + 0.5)
                     / (document_frequency.get(term, 0) + 0.5)
                 )
             )
