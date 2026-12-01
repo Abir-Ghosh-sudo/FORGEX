@@ -53,6 +53,12 @@ class ModelSettings(BaseSettings):
     model_name: str = "qwen2.5-coder:1.5b"
     model_path: Path | None = None
 
+    # Optional per-agent models. Empty values inherit model_name.
+    planner_model: str | None = "qwen2.5:3b"
+    coder_model: str | None = None
+    reviewer_model: str | None = "qwen2.5-coder:3b"
+    tester_model: str | None = "qwen2.5-coder:1.5b"
+
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_num_threads: int = Field(default=4, ge=1, le=64)
     ollama_keep_alive: str = "2m"
