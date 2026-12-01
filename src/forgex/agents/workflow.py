@@ -11,6 +11,7 @@ from forgex.agents.nodes.planner import PlannerNode
 from forgex.agents.nodes.reviewer import ReviewerNode
 from forgex.agents.nodes.tester import TesterNode
 from forgex.core.orchestrator import ForgexState, WorkflowOrchestrator
+from forgex.models.role_router import RoleModelRouter
 from forgex.tools.terminal.executor import TerminalExecutor
 
 DEFAULT_AGENT_WORKFLOW = (
@@ -46,16 +47,21 @@ def build_default_agent_workflow(
     if cfg.max_test_cycles < 0:
         raise ValueError("max_test_cycles must be >= 0.")
 
-    planner = PlannerNode(model=model)
+    agent_model = (
+        RoleModelRouter(model)
+        if model is not None and hasattr(model, "settings")
+        else model
+    )
+    planner = PlannerNode(model=agent_model)
     coder = CoderNode(
-        model=model,
+        model=agent_model,
         action_executor=ActionExecutor(
             terminal_executor=terminal_executor,
             file_approval_handler=file_approval_handler,
         ),
     )
-    reviewer = ReviewerNode(model=model)
-    tester = TesterNode(model=model)
+    reviewer = ReviewerNode(model=agent_model)
+    tester = TesterNode(model=agent_model)
 
     orchestrator.register_node("planner", planner)
     orchestrator.register_node("coder", coder)
