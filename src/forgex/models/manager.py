@@ -36,6 +36,8 @@ class ModelManager:
         )
         self._provider: BaseModelProvider | None = None
         self._route: ModelRoute | None = None
+        self._providers: dict[tuple[str, str, str | None], BaseModelProvider] = {}
+        self._routes: dict[tuple[str, str, str | None], ModelRoute] = {}
         self._provider_lock = threading.RLock()
 
     @property
@@ -74,17 +76,26 @@ class ModelManager:
             model_path=model_path,
         )
 
+        key = (
+            route.provider,
+            route.model_name,
+            str(route.model_path) if route.model_path else None,
+        )
         with self._provider_lock:
-            current = self._route
-            if (
-                not force_new
-                and self._provider is not None
-                and current is not None
-                and current.provider == route.provider
-                and current.model_name == route.model_name
-                and current.model_path == route.model_path
-            ):
-                return self._provider
+            if force_new and key in self._providers:
+                try:
+                    self._providers.pop(key).close()
+                except Exception:
+                    logger.debug("Failed to close replaced provider.", exc_info=True)
+                self._routes.pop(key, None)
+
+            if key not in self._providers:
+                self._providers[key] = self._create_provider(route)
+                self._routes[key] = route
+
+            self._provider = self._providers[key]
+            self._route = self._routes[key]
+            return self._provider
 
             if self._provider is not None:
                 try:
@@ -197,13 +208,15 @@ class ModelManager:
 
     def close(self) -> None:
         with self._provider_lock:
-            if self._provider is not None:
+            for provider in self._providers.values():
                 try:
-                    self._provider.close()
+                    provider.close()
                 except Exception:
                     logger.debug("Provider close failed.", exc_info=True)
-                self._provider = None
-                self._route = None
+            self._providers.clear()
+            self._routes.clear()
+            self._provider = None
+            self._route = None
 
     def _create_provider(self, route: ModelRoute) -> BaseModelProvider:
         common: dict[str, Any] = {
