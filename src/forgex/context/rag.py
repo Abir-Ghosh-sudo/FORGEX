@@ -354,8 +354,8 @@ class ChromaRAG:
                 source_path = self.retriever._resolve(relative)
                 source = source_path.relative.as_posix()
                 selected_sources.add(source)
-                resolved = self.retriever._resolve(relative, must_exist=True)
-                if not resolved.is_file:
+                resolved = source_path
+                if not resolved.exists or not resolved.is_file:
                     continue
                 if any(part in _IGNORED_DIRS for part in Path(source).parts):
                     continue
