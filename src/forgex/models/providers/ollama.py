@@ -148,9 +148,7 @@ class OllamaProvider(BaseModelProvider):
             except Exception:
                 detail = str(exc)
             lower = detail.lower()
-            model_missing = "model" in lower and (
-                "not found" in lower or "does not exist" in lower
-            )
+            model_missing = "model" in lower and ("not found" in lower or "does not exist" in lower)
             if exc.code == 404 and model_missing:
                 raise ModelNotFoundError(
                     (
