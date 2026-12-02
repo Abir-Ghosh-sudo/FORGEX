@@ -258,6 +258,10 @@ class ForgexApplication:
                 await self.process_supervisor.shutdown()
                 await self.context.close()
             finally:
+                if self.model_manager is not None:
+                    close = getattr(self.model_manager, "close", None)
+                    if callable(close):
+                        close()
                 self._shutdown = True
             logger.debug("Unstarted FORGEX application resources closed.")
             return
@@ -266,9 +270,17 @@ class ForgexApplication:
             await self.lifecycle.shutdown()
         finally:
             await self.terminal_executor.close(wait=True)
-            await self.process_supervisor.shutdown()
-            self._started = False
-            self._shutdown = True
+            try:
+                await self.process_supervisor.shutdown()
+            finally:
+                try:
+                    if self.model_manager is not None:
+                        close = getattr(self.model_manager, "close", None)
+                        if callable(close):
+                            close()
+                finally:
+                    self._started = False
+                    self._shutdown = True
 
         logger.info("FORGEX application shut down.")
 
