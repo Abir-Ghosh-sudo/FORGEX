@@ -56,25 +56,22 @@ class SymbolRetriever:
             return False
 
     def scan_symbols(self) -> dict[str, list[dict[str, Any]]]:
-        """Scan all supported source files for symbols."""
+        """Extract symbols from bounded, workspace-confined source files."""
         symbols: dict[str, list[dict[str, Any]]] = {}
-        try:
-            files = [
-                p
-                for p in self.workspace.rglob("*")
-                if p.is_file() and p.suffix.lower() in self.EXTENSIONS
-            ]
-        except Exception:
-            return symbols
-        for p in files:
-            rel = str(p.relative_to(self.workspace))
+        for relative in self.retriever.find("*", max_results=self.max_files):
+            path = self.workspace / relative
+            if path.suffix.lower() not in self.EXTENSIONS:
+                continue
             try:
-                text = p.read_text(encoding="utf-8", errors="ignore")
-                file_symbols = self._extract_symbols(text, p.suffix.lower())
+                resolved = self.retriever._resolve(relative, must_exist=True)
+                if resolved.absolute.stat().st_size > self.max_file_bytes:
+                    continue
+                text = self.retriever.read(relative)
+                file_symbols = self._extract_symbols(text, path.suffix.lower())
                 if file_symbols:
-                    symbols[rel] = file_symbols
-            except Exception:
-                logger.debug("Symbol scan failed for %s", rel, exc_info=True)
+                    symbols[relative] = file_symbols
+            except (OSError, ValueError):
+                logger.debug("Symbol scan skipped %s", relative, exc_info=True)
         return symbols
 
     def _extract_symbols(self, text: str, ext: str) -> list[dict[str, Any]]:
