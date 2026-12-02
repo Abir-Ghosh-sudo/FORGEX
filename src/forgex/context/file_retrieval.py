@@ -27,6 +27,15 @@ class FileRetriever:
         "dist",
         ".idea",
         ".vscode",
+        "env",
+        "target",
+        ".next",
+        ".nuxt",
+        ".tox",
+        ".cache",
+        ".turbo",
+        "vendor",
+        "coverage",
     }
     EXCLUDED_SUFFIXES = {
         ".pyc",
@@ -121,9 +130,12 @@ class FileRetriever:
         max_results: int | None = None,
     ) -> tuple[str, ...]:
         """Find files matching a glob pattern, skipping generated directories."""
+        if max_results is not None and max_results < 1:
+            raise ValueError("max_results must be positive.")
+
         results: list[str] = []
-        for path in self.workspace.rglob("*"):
-            if not path.is_file():
+        for path in sorted(self.workspace.rglob("*")):
+            if not path.is_file() or path.is_symlink():
                 continue
             rel = path.relative_to(self.workspace).as_posix()
             if any(part in self.EXCLUDED_DIRS for part in Path(rel).parts):
@@ -146,16 +158,21 @@ class FileRetriever:
         case_sensitive: bool = False,
         regex: bool = False,
         max_results: int | None = None,
+        max_file_bytes: int = 2 * 1024 * 1024,
     ) -> tuple[str, ...]:
-        """Search workspace text files for a query."""
+        """Search workspace text files without following symlinks."""
+        if max_results is not None and max_results < 1:
+            raise ValueError("max_results must be positive.")
+        if max_file_bytes < 1:
+            raise ValueError("max_file_bytes must be positive.")
         import re
 
         results: list[str] = []
         flags = 0 if case_sensitive else re.IGNORECASE
         compiled = re.compile(query, flags) if regex else None
 
-        for path in self.workspace.rglob(file_pattern):
-            if not path.is_file():
+        for path in sorted(self.workspace.rglob(file_pattern)):
+            if not path.is_file() or path.is_symlink():
                 continue
             rel = path.relative_to(self.workspace).as_posix()
             if any(part in self.EXCLUDED_DIRS for part in Path(rel).parts):
@@ -167,8 +184,11 @@ class FileRetriever:
             if not fnmatch.fnmatch(target_rel, target_pattern):
                 continue
             try:
-                text = path.read_text(encoding="utf-8", errors="replace")
-            except OSError:
+                resolved = self._resolver.resolve(rel, must_exist=True, expected_type="file")
+                if resolved.absolute.stat().st_size > max_file_bytes:
+                    continue
+                text = resolved.absolute.read_text(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
                 continue
             if (
                 compiled.search(text)
