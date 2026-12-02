@@ -97,16 +97,6 @@ class ModelManager:
             self._route = self._routes[key]
             return self._provider
 
-            if self._provider is not None:
-                try:
-                    self._provider.close()
-                except Exception:
-                    logger.debug("Failed to close previous provider.", exc_info=True)
-
-            self._provider = self._create_provider(route)
-            self._route = route
-            return self._provider
-
     def generate(
         self,
         messages: list[dict[str, Any]],
