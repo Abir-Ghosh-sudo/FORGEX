@@ -351,10 +351,12 @@ class ChromaRAG:
         selected_sources: set[str] = set()
         for relative in selected:
             try:
+                source_path = self.retriever._resolve(relative)
+                source = source_path.relative.as_posix()
+                selected_sources.add(source)
                 resolved = self.retriever._resolve(relative, must_exist=True)
                 if not resolved.is_file:
                     continue
-                source = resolved.relative.as_posix()
                 if any(part in _IGNORED_DIRS for part in Path(source).parts):
                     continue
                 if resolved.absolute.suffix.lower() in _IGNORED_SUFFIXES:
@@ -364,7 +366,6 @@ class ChromaRAG:
                 content = self.retriever.read(source)
             except (OSError, ValueError):
                 continue
-            selected_sources.add(source)
             for index, chunk in enumerate(
                 chunk_text(content, chunk_size=self.chunk_size, chunk_overlap=self.chunk_overlap)
             ):
