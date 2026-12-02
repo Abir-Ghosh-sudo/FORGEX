@@ -146,3 +146,23 @@ def test_cli_generation_uses_stdin_for_large_prompts(monkeypatch: pytest.MonkeyP
     assert len(captured["input"]) > 50000
     assert captured["host"] == provider.base_url
     assert result.text == "answer"
+
+
+def test_invalid_http_response_is_not_retried_via_cli(monkeypatch: pytest.MonkeyPatch):
+    provider = OllamaProvider(model_name="coder:latest")
+    monkeypatch.setattr(
+        provider,
+        "_chat_http",
+        lambda _: (_ for _ in ()).throw(RuntimeError("malformed response")),
+    )
+    cli_called = False
+
+    def fake_cli(*args, **kwargs):
+        nonlocal cli_called
+        cli_called = True
+        raise AssertionError("CLI fallback should not run for malformed HTTP responses")
+
+    monkeypatch.setattr(provider, "_chat_cli", fake_cli)
+    with pytest.raises(ModelInferenceError, match="Invalid Ollama HTTP response"):
+        provider._generate_sync([ModelMessage(role="user", content="hello")])
+    assert not cli_called
