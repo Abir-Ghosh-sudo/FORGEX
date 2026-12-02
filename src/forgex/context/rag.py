@@ -184,7 +184,8 @@ class WorkspaceRAG:
             return []
         if self._index is None:
             indexed: list[tuple[str, int, str, Counter[str]]] = []
-            for relative in self.retriever.find("*", max_results=self.max_files):
+            eligible_files = 0
+            for relative in sorted(self.retriever.find("*")):
                 path = self.workspace / relative
                 if path.suffix.lower() in _IGNORED_SUFFIXES:
                     continue
@@ -196,6 +197,9 @@ class WorkspaceRAG:
                     content = self.retriever.read(relative)
                 except (OSError, ValueError):
                     continue
+                eligible_files += 1
+                if eligible_files > self.max_files:
+                    break
                 for index, chunk in enumerate(
                     chunk_text(
                         content,
