@@ -152,6 +152,10 @@ class WorkspaceRAG:
         max_files: int = 200,
         max_file_bytes: int = 128_000,
     ) -> None:
+        if chunk_size < 1 or chunk_overlap < 0 or chunk_overlap >= chunk_size:
+            raise ValueError("Invalid chunk_size/chunk_overlap configuration.")
+        if max_files < 1 or max_file_bytes < 1:
+            raise ValueError("max_files and max_file_bytes must be positive.")
         self.retriever = FileRetriever(Path(workspace).expanduser().resolve())
         self.workspace = self.retriever.workspace
         self.chunk_size = chunk_size
@@ -186,6 +190,8 @@ class WorkspaceRAG:
             indexed: list[tuple[str, int, str, Counter[str]]] = []
             eligible_files = 0
             for relative in sorted(self.retriever.find("*")):
+                if eligible_files >= self.max_files:
+                    break
                 path = self.workspace / relative
                 if path.suffix.lower() in _IGNORED_SUFFIXES:
                     continue
