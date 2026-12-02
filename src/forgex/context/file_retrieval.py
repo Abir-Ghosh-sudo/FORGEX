@@ -158,6 +158,7 @@ class FileRetriever:
                     if max_results is not None and len(results) >= max_results:
                         return tuple(results)
         return tuple(results)
+
     def search_content(
         self,
         query: str,
