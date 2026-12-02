@@ -135,15 +135,12 @@ class FileRetriever:
             raise ValueError("max_results must be positive.")
         target = pattern if case_sensitive else pattern.casefold()
         results: list[str] = []
-        for current, directories, files in os.walk(
-            self.workspace, topdown=True, followlinks=False
-        ):
+        for current, directories, files in os.walk(self.workspace, topdown=True, followlinks=False):
             current_path = Path(current)
             directories[:] = sorted(
                 name
                 for name in directories
-                if name not in self.EXCLUDED_DIRS
-                and not (current_path / name).is_symlink()
+                if name not in self.EXCLUDED_DIRS and not (current_path / name).is_symlink()
             )
             for name in sorted(files):
                 path = current_path / name
