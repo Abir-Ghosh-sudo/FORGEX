@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import logging
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -246,6 +248,18 @@ class ForgexApplication:
             initial_state=initial_state,
         )
 
+    async def _close_model_manager(self) -> None:
+        """Close cached providers without blocking the event loop."""
+        close = getattr(self.model_manager, "close", None)
+        if not callable(close):
+            return
+        try:
+            result = await asyncio.to_thread(close)
+            if inspect.isawaitable(result):
+                await result
+        except Exception:
+            logger.exception("Failed to close model manager during shutdown.")
+
     async def shutdown(self) -> None:
         """Gracefully shut down the application."""
 
@@ -256,6 +270,7 @@ class ForgexApplication:
             try:
                 await self.terminal_executor.close(wait=True)
                 await self.process_supervisor.shutdown()
+                await self._close_model_manager()
                 await self.context.close()
             finally:
                 self._shutdown = True
@@ -267,6 +282,7 @@ class ForgexApplication:
         finally:
             await self.terminal_executor.close(wait=True)
             await self.process_supervisor.shutdown()
+            await self._close_model_manager()
             self._started = False
             self._shutdown = True
 
