@@ -164,6 +164,7 @@ class WorkspaceRAG:
         self.max_file_bytes = max_file_bytes
         self._index: list[tuple[str, int, str, Counter[str]]] | None = None
         self._document_frequency: Counter[str] | None = None
+        self._signature: tuple[tuple[str, int, int], ...] | None = None
 
     @staticmethod
     def _tokens(text: str) -> Counter[str]:
@@ -186,7 +187,9 @@ class WorkspaceRAG:
         )
         if not query_terms:
             return []
-        if self._index is None:
+        signature = self._workspace_signature()
+        if self._index is None or signature != self._signature:
+            self._signature = signature
             indexed: list[tuple[str, int, str, Counter[str]]] = []
             eligible_files = 0
             scan_limit = max(self.max_files, min(20_000, self.max_files * 50))
@@ -263,6 +266,26 @@ class WorkspaceRAG:
         """Discard the in-memory index so the next retrieval sees workspace changes."""
         self._index = None
         self._document_frequency = None
+        self._signature = None
+
+    def _workspace_signature(self) -> tuple[tuple[str, int, int], ...]:
+        """Detect additions, deletions, and modifications to indexed files."""
+        signature: list[tuple[str, int, int]] = []
+        scan_limit = max(self.max_files, min(20_000, self.max_files * 50))
+        for relative in self.retriever.find("*", max_results=scan_limit):
+            path = self.workspace / relative
+            if path.suffix.lower() in _IGNORED_SUFFIXES:
+                continue
+            if any(part in _IGNORED_DIRS for part in Path(relative).parts):
+                continue
+            try:
+                stat = path.stat()
+            if stat.st_size > self.max_file_bytes:
+                continue
+            signature.append((relative, stat.st_size, stat.st_mtime_ns))
+            if len(signature) >= self.max_files:
+                break
+        return tuple(signature)
 
     def build_context(self, query: str, *, top_k: int = 6) -> str:
         """Format retrieved chunks with explicit source labels."""
