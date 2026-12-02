@@ -104,3 +104,39 @@ def test_context_assembler_retrieves_relevant_workspace_files(tmp_path):
 
     assert "Retrieved source: auth.py" in context
     assert "verify_jwt" in context
+
+
+
+def test_symbol_retriever_skips_symlinks_and_oversized_sources(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    outside = tmp_path / "outside.py"
+    outside.write_text("class SecretOutsideWorkspace: pass", encoding="utf-8")
+    try:
+        (workspace / "linked.py").symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlinks are unavailable on this platform")
+
+    (workspace / "large.py").write_text("class " + "Huge " * 200000, encoding="utf-8")
+    (workspace / "safe.py").write_text("class WorkspaceClass: pass", encoding="utf-8")
+
+    symbols = SymbolRetriever(workspace, max_file_bytes=1000).scan_symbols()
+
+    assert "safe.py" in symbols
+    assert "linked.py" not in symbols
+    assert "large.py" not in symbols
+
+
+def test_context_manager_ignores_generated_directories(tmp_path):
+    (tmp_path / "node_modules").mkdir()
+    (tmp_path / "node_modules" / "bad.py").write_text(
+        "import leaked_dependency", encoding="utf-8"
+    )
+    (tmp_path / "app.py").write_text("import safe_dependency", encoding="utf-8")
+
+    manager = ContextManager(tmp_path)
+
+    assert manager._detect_languages() == ["Python"]
+    imports = manager._collect_imports()
+    assert "app.py" in imports
+    assert "node_modules/bad.py" not in imports
