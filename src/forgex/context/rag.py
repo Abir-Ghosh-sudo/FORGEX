@@ -383,9 +383,9 @@ class ChromaRAG:
             source = str((metadata or {}).get("source", ""))
             if source in selected_sources or (full_scan and source not in selected_sources):
                 stale_ids.append(old_id)
-        if stale_ids:
-            self.collection.delete(ids=stale_ids)
         if not docs:
+            if stale_ids:
+                self.collection.delete(ids=stale_ids)
             return 0
         vectors = self.embeddings.embed_documents(docs)
         if len(vectors) != len(docs):
@@ -395,6 +395,10 @@ class ChromaRAG:
         if vectors and any(len(vector) != len(vectors[0]) for vector in vectors):
             raise ValueError("Embedding provider returned inconsistent vector dimensions.")
         self.collection.upsert(ids=ids, documents=docs, embeddings=vectors, metadatas=metas)
+        current_ids = set(ids)
+        obsolete_ids = [item for item in stale_ids if item not in current_ids]
+        if obsolete_ids:
+            self.collection.delete(ids=obsolete_ids)
         return len(docs)
 
     def retrieve(self, query: str, *, top_k: int = 5) -> list[RetrievedChunk]:
