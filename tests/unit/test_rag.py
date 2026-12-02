@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import sys
+from types import SimpleNamespace
+
 import pytest
 
-from forgex.context.rag import WorkspaceRAG, chunk_text
+from forgex.context.rag import ChromaRAG, WorkspaceRAG, chunk_text
 
 
 def test_chunk_text_empty():
@@ -121,3 +124,108 @@ def test_workspace_rag_file_limit_counts_only_indexable_files(tmp_path):
 def test_workspace_rag_rejects_invalid_index_limits(tmp_path, kwargs):
     with pytest.raises(ValueError):
         WorkspaceRAG(tmp_path, **kwargs)
+
+
+
+class _FakeVectorCollection:
+    def __init__(self):
+        self.records = {}
+        self.events = []
+
+    def get(self, include=None):
+        return {
+            "ids": list(self.records),
+            "metadatas": [self.records[key][1] for key in self.records],
+        }
+
+    def delete(self, ids):
+        self.events.append("delete")
+        for key in ids:
+            self.records.pop(key, None)
+
+    def upsert(self, ids, documents, embeddings, metadatas):
+        self.events.append("upsert")
+        for key, doc, vector, metadata in zip(ids, documents, embeddings, metadatas):
+            self.records[key] = (doc, metadata, vector)
+
+    def count(self):
+        return len(self.records)
+
+
+class _FakeVectorClient:
+    def __init__(self, collection):
+        self.collection = collection
+
+    def get_or_create_collection(self, **kwargs):
+        return self.collection
+
+
+def _make_chroma_rag(monkeypatch, workspace, collection, embeddings):
+    client = _FakeVectorClient(collection)
+    monkeypatch.setitem(
+        sys.modules,
+        "chromadb",
+        SimpleNamespace(Client=lambda: client, PersistentClient=lambda path: client),
+    )
+    return ChromaRAG(workspace, embeddings)
+
+
+def test_chroma_ingest_preserves_old_chunks_when_embedding_fails(tmp_path, monkeypatch):
+    (tmp_path / "module.py").write_text("def updated_symbol(): pass", encoding="utf-8")
+    collection = _FakeVectorCollection()
+    collection.records["old"] = ("old body", {"source": "module.py"}, [0.1, 0.2])
+
+    class FailingEmbeddings:
+        def embed_documents(self, texts):
+            raise RuntimeError("embedding service failed")
+
+        def embed_query(self, text):
+            return [0.1, 0.2]
+
+    rag = _make_chroma_rag(monkeypatch, tmp_path, collection, FailingEmbeddings())
+
+    with pytest.raises(RuntimeError, match="embedding service failed"):
+        rag.ingest(paths=["module.py"])
+
+    assert "old" in collection.records
+    assert collection.events == []
+
+
+def test_chroma_ingest_removes_chunks_for_explicitly_deleted_source(
+    tmp_path, monkeypatch
+):
+    collection = _FakeVectorCollection()
+    collection.records["deleted"] = ("stale", {"source": "gone.py"}, [0.1])
+
+    class Embeddings:
+        def embed_documents(self, texts):
+            return []
+
+        def embed_query(self, text):
+            return [0.1]
+
+    rag = _make_chroma_rag(monkeypatch, tmp_path, collection, Embeddings())
+
+    assert rag.ingest(paths=["gone.py"]) == 0
+    assert collection.records == {}
+    assert collection.events == ["delete"]
+
+
+def test_chroma_ingest_upserts_before_deleting_stale_chunks(tmp_path, monkeypatch):
+    (tmp_path / "module.py").write_text("def current_symbol(): pass", encoding="utf-8")
+    collection = _FakeVectorCollection()
+    collection.records["old"] = ("old body", {"source": "module.py"}, [0.1])
+
+    class Embeddings:
+        def embed_documents(self, texts):
+            return [[0.2, 0.3] for _ in texts]
+
+        def embed_query(self, text):
+            return [0.2, 0.3]
+
+    rag = _make_chroma_rag(monkeypatch, tmp_path, collection, Embeddings())
+
+    assert rag.ingest(paths=["module.py"]) == 1
+    assert collection.events == ["upsert", "delete"]
+    assert "old" not in collection.records
+    assert len(collection.records) == 1
