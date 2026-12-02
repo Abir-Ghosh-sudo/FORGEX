@@ -62,7 +62,8 @@ class ModelSettings(BaseSettings):
 
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_num_threads: int = Field(default=4, ge=1, le=64)
-    ollama_keep_alive: str = "2m"
+    ollama_keep_alive: str = "0"
+    ollama_num_batch: int = Field(default=64, ge=1, le=1024)
     openai_base_url: str = "https://router.huggingface.co/v1"
     openai_api_key: str | None = None
 
