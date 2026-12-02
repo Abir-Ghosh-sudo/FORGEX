@@ -50,8 +50,7 @@ def _check_ollama() -> DiagnosticResult:
         if name and str(name).strip()
     }
     ollama_is_expected = settings.provider == "ollama" or (
-        settings.provider == "auto"
-        and any(":" in model_name for model_name in configured_models)
+        settings.provider == "auto" and any(":" in model_name for model_name in configured_models)
     )
 
     provider = OllamaProvider(
