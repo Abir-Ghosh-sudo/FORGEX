@@ -207,3 +207,29 @@ def test_is_available_treats_http_error_as_reachable_daemon(
         ),
     )
     assert provider.is_available() is True
+
+
+
+def test_http_response_must_be_json_object(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = OllamaProvider(model_name="coder:latest")
+    monkeypatch.setattr(
+        "forgex.models.providers.ollama.request.urlopen",
+        lambda *args, **kwargs: FakeResponse(b'["unexpected"]'),
+    )
+    with pytest.raises(ModelInferenceError, match="expected a JSON object"):
+        provider._chat_http({"model": "coder:latest"})
+
+
+def test_cli_generation_rejects_empty_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = OllamaProvider(model_name="coder:latest")
+    monkeypatch.setattr(
+        "forgex.models.providers.ollama.shutil.which", lambda _: "ollama"
+    )
+    monkeypatch.setattr(
+        "forgex.models.providers.ollama.subprocess.run",
+        lambda *args, **kwargs: type(
+            "Proc", (), {"returncode": 0, "stdout": "  ", "stderr": ""}
+        )(),
+    )
+    with pytest.raises(ModelInferenceError, match="empty assistant response"):
+        provider._chat_cli([ModelMessage(role="user", content="hello")])
