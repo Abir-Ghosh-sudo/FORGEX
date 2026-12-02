@@ -62,6 +62,10 @@ def model_status() -> None:
 
     table.add_row("Provider", str(settings.provider))
     table.add_row("Model", str(settings.model_name))
+    table.add_row("Planner Model", str(settings.planner_model or settings.model_name))
+    table.add_row("Coder Model", str(settings.coder_model or settings.model_name))
+    table.add_row("Reviewer Model", str(settings.reviewer_model or settings.model_name))
+    table.add_row("Tester Model", str(settings.tester_model or settings.model_name))
     table.add_row("Model Path", str(settings.model_path or "Not configured"))
     table.add_row("Ollama URL", str(settings.ollama_base_url))
     table.add_row("Context Tokens", str(settings.context_window))
