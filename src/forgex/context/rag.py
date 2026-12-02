@@ -164,6 +164,23 @@ class WorkspaceRAG:
         self.max_file_bytes = max_file_bytes
         self._index: list[tuple[str, int, str, Counter[str]]] | None = None
         self._document_frequency: Counter[str] | None = None
+        self._index_signature: tuple[tuple[str, int, int], ...] | None = None
+
+    def _workspace_signature(self) -> tuple[tuple[str, int, int], ...]:
+        """Return file metadata used to detect stale cached workspace retrieval."""
+        signature: list[tuple[str, int, int]] = []
+        for relative in self.retriever.find("*", max_results=20_000):
+            if Path(relative).suffix.lower() in _IGNORED_SUFFIXES:
+                continue
+            if any(part in _IGNORED_DIRS for part in Path(relative).parts):
+                continue
+            try:
+                stat = (self.workspace / relative).stat()
+                if stat.st_size <= self.max_file_bytes:
+                    signature.append((relative, stat.st_size, stat.st_mtime_ns))
+            except OSError:
+                continue
+        return tuple(signature)
 
     @staticmethod
     def _tokens(text: str) -> Counter[str]:
@@ -186,7 +203,8 @@ class WorkspaceRAG:
         )
         if not query_terms:
             return []
-        if self._index is None:
+        signature = self._workspace_signature()
+        if self._index is None or signature != self._index_signature:
             indexed: list[tuple[str, int, str, Counter[str]]] = []
             eligible_files = 0
             scan_limit = max(self.max_files, min(20_000, self.max_files * 50))
@@ -218,6 +236,7 @@ class WorkspaceRAG:
                     if terms:
                         indexed.append((relative, index, chunk, terms))
             self._index = indexed
+            self._index_signature = signature
             self._document_frequency = Counter()
             for _relative, _index, _chunk, terms in indexed:
                 self._document_frequency.update(terms.keys())
@@ -263,6 +282,7 @@ class WorkspaceRAG:
         """Discard the in-memory index so the next retrieval sees workspace changes."""
         self._index = None
         self._document_frequency = None
+        self._index_signature = None
 
     def build_context(self, query: str, *, top_k: int = 6) -> str:
         """Format retrieved chunks with explicit source labels."""
@@ -326,6 +346,10 @@ class ChromaRAG:
         selected_sources: set[str] = set()
         for relative in selected:
             try:
+                # Record selected paths even when a source was deleted so its
+                # previously indexed chunks can be removed during this ingest.
+                resolved = self.retriever._resolve(relative, must_exist=False)
+                selected_sources.add(resolved.relative.as_posix())
                 resolved = self.retriever._resolve(relative, must_exist=True)
                 if not resolved.is_file:
                     continue
@@ -358,9 +382,9 @@ class ChromaRAG:
             source = str((metadata or {}).get("source", ""))
             if source in selected_sources or (full_scan and source not in selected_sources):
                 stale_ids.append(old_id)
-        if stale_ids:
-            self.collection.delete(ids=stale_ids)
         if not docs:
+            if stale_ids:
+                self.collection.delete(ids=stale_ids)
             return 0
         vectors = self.embeddings.embed_documents(docs)
         if len(vectors) != len(docs):
@@ -369,7 +393,13 @@ class ChromaRAG:
             )
         if vectors and any(len(vector) != len(vectors[0]) for vector in vectors):
             raise ValueError("Embedding provider returned inconsistent vector dimensions.")
+        # Write replacement chunks before deleting old ones, and avoid deleting
+        # IDs that the upsert just refreshed (unchanged chunks).
+        current_ids = set(ids)
+        stale_ids = [old_id for old_id in stale_ids if old_id not in current_ids]
         self.collection.upsert(ids=ids, documents=docs, embeddings=vectors, metadatas=metas)
+        if stale_ids:
+            self.collection.delete(ids=stale_ids)
         return len(docs)
 
     def retrieve(self, query: str, *, top_k: int = 5) -> list[RetrievedChunk]:
