@@ -113,7 +113,7 @@ class OllamaProvider(BaseModelProvider):
         except ModelInferenceError as http_exc:
             # Only fall back when the daemon cannot be reached. HTTP/model errors
             # should not trigger a second inference attempt.
-            if not str(http_exc).startswith("Cannot reach Ollama at "):
+            if "Cannot reach Ollama at " not in str(http_exc):
                 raise
             logger.debug("Ollama HTTP endpoint unavailable; trying CLI: %s", http_exc)
         except Exception as http_exc:
