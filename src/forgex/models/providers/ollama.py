@@ -253,8 +253,7 @@ class OllamaProvider(BaseModelProvider):
             names = [
                 str(item["name"]) for item in models if isinstance(item, dict) and item.get("name")
             ]
-            if names:
-                return names
+            return names
         except Exception:
             pass
 
