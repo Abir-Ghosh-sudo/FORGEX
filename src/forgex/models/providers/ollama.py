@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
 import subprocess
 from typing import Any
@@ -95,15 +96,21 @@ class OllamaProvider(BaseModelProvider):
                 total_tokens=self._safe_total(data),
                 raw=data,
             )
-        except (ModelNotFoundError, ModelInferenceError):
-            # Do not repeat a failed HTTP generation through the CLI. That can
-            # add a second full model timeout and make one user turn appear hung.
+        except ModelNotFoundError:
             raise
+        except ModelInferenceError as http_exc:
+            # Only fall back when the daemon cannot be reached. HTTP/model errors
+            # should not trigger a second inference attempt.
+            if not str(http_exc).startswith("Cannot reach Ollama at "):
+                raise
+            logger.debug("Ollama HTTP endpoint unavailable; trying CLI: %s", http_exc)
         except Exception as http_exc:
             logger.debug("Ollama HTTP generation failed, trying CLI: %s", http_exc)
 
         try:
             return self._chat_cli(messages, **kwargs)
+        except ModelNotFoundError:
+            raise
         except Exception as cli_exc:
             raise ModelInferenceError(
                 f"Ollama inference failed for '{self.model_name}': {cli_exc}",
@@ -129,7 +136,10 @@ class OllamaProvider(BaseModelProvider):
             except Exception:
                 detail = str(exc)
             lower = detail.lower()
-            if exc.code == 404 or "not found" in lower or "model" in lower:
+            model_missing = "model" in lower and (
+                "not found" in lower or "does not exist" in lower
+            )
+            if exc.code == 404 and model_missing:
                 raise ModelNotFoundError(
                     (
                         f"Ollama model '{self.model_name}' is not installed. "
@@ -169,6 +179,7 @@ class OllamaProvider(BaseModelProvider):
             text=True,
             timeout=max(10, int(self.request_timeout_seconds)),
             check=False,
+            env={**os.environ, "OLLAMA_HOST": self.base_url},
         )
         if proc.returncode != 0:
             err = (proc.stderr or proc.stdout or "Unknown Ollama error").strip()
@@ -264,23 +275,48 @@ class OllamaProvider(BaseModelProvider):
         model_name: str,
         base_url: str = "http://127.0.0.1:11434",
     ) -> tuple[bool, str]:
+        """Pull a model from the configured Ollama daemon, with CLI fallback."""
         name = (model_name or "").strip()
         if not name:
             return False, "Model name cannot be empty."
-        executable = shutil.which("ollama")
-        if not executable:
-            return False, "Ollama CLI not found in PATH."
-        proc = subprocess.run(
-            [executable, "pull", name],
-            capture_output=True,
-            text=True,
-            timeout=3600,
-            check=False,
+        url = (base_url or "http://127.0.0.1:11434").rstrip("/")
+        body = json.dumps({"name": name, "stream": False}).encode("utf-8")
+        req = request.Request(
+            url=f"{url}/api/pull",
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
         )
-        output = (proc.stdout or proc.stderr or "").strip()
-        if proc.returncode != 0:
-            return False, output or "Ollama pull failed."
-        return True, output or f"Pulled {name}."
+        try:
+            with request.urlopen(req, timeout=3600) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace") or "{}")
+            if data.get("error"):
+                return False, str(data["error"])
+            return True, str(data.get("status") or f"Pulled {name}.")
+        except error.URLError as api_exc:
+            executable = shutil.which("ollama")
+            if not executable:
+                return False, f"Cannot reach Ollama at {url}: {api_exc}"
+            try:
+                proc = subprocess.run(
+                    [executable, "pull", name],
+                    capture_output=True,
+                    text=True,
+                    timeout=3600,
+                    check=False,
+                    env={**os.environ, "OLLAMA_HOST": url},
+                )
+            except (OSError, subprocess.TimeoutExpired) as cli_exc:
+                return False, str(cli_exc)
+            output = (proc.stdout or proc.stderr or "").strip()
+            if proc.returncode != 0:
+                return False, output or "Ollama pull failed."
+            return True, output or f"Pulled {name}."
+        except error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace").strip()
+            return False, detail or f"Ollama pull failed with HTTP {exc.code}."
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            return False, f"Ollama returned an invalid pull response: {exc}"
 
 
 __all__ = ["OllamaProvider"]
