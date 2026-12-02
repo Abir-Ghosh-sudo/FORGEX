@@ -155,7 +155,7 @@ class ContextBudgeter:
         available_chars = max(0, int(max(0, remaining_tokens) * self.chars_per_token))
         if len(content) <= available_chars:
             return message
-        suffix = "\\n...[truncated for context budget]..."
+        suffix = "\n...[truncated for context budget]..."
         max_content_chars = max(0, available_chars - len(suffix))
         trimmed = content[:max_content_chars] + suffix
         return ModelMessage(
