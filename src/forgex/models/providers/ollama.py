@@ -184,7 +184,8 @@ class OllamaProvider(BaseModelProvider):
             )
         prompt = self._messages_to_prompt(messages)
         proc = subprocess.run(
-            [executable, "run", self.model_name, prompt],
+            [executable, "run", self.model_name],
+            input=prompt,
             capture_output=True,
             text=True,
             timeout=max(10, int(self.request_timeout_seconds)),
