@@ -70,8 +70,11 @@ class ContextAssembler:
             logger.warning("Workspace retrieval failed; continuing without RAG.", exc_info=True)
             retrieved = []
 
+        focused_sources = set(included)
+        seen_chunks: set[tuple[str, int]] = set()
         for chunk in retrieved:
-            if chunk.source in included:
+            chunk_key = (chunk.source, chunk.chunk_index)
+            if chunk.source in focused_sources or chunk_key in seen_chunks:
                 continue
             block = (
                 f"\n### Retrieved source: {chunk.source} "
@@ -83,6 +86,7 @@ class ContextAssembler:
                 break
             parts.append(block)
             used += cost
+            seen_chunks.add(chunk_key)
             included.add(chunk.source)
 
         result = "\n".join(parts)
