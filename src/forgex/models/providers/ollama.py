@@ -304,6 +304,9 @@ class OllamaProvider(BaseModelProvider):
             if data.get("error"):
                 return False, str(data["error"])
             return True, str(data.get("status") or f"Pulled {name}.")
+        except error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace").strip()
+            return False, detail or f"Ollama pull failed with HTTP {exc.code}."
         except error.URLError as api_exc:
             executable = shutil.which("ollama")
             if not executable:
@@ -323,11 +326,6 @@ class OllamaProvider(BaseModelProvider):
             if proc.returncode != 0:
                 return False, output or "Ollama pull failed."
             return True, output or f"Pulled {name}."
-        except error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace").strip()
-            return False, detail or f"Ollama pull failed with HTTP {exc.code}."
-        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-            return False, f"Ollama returned an invalid pull response: {exc}"
 
 
 __all__ = ["OllamaProvider"]
