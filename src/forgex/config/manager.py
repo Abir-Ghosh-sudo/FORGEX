@@ -11,9 +11,11 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
+from platformdirs import user_config_dir
 
 from forgex.config.settings import (
     ForgexSettings,
+    clear_settings_cache,
     get_settings,
 )
 
@@ -27,13 +29,20 @@ class ConfigurationManager:
 
     def __init__(
         self,
-        config_dir: str | Path,
+        config_dir: str | Path | None = None,
         *,
         settings: ForgexSettings | None = None,
     ) -> None:
-        self.config_dir = Path(config_dir).expanduser().resolve()
+        self.config_dir = Path(
+            config_dir or user_config_dir("FORGEX", "FORGEX")
+        ).expanduser().resolve()
         self.config_file = self.config_dir / self.CONFIG_FILENAME
         self._settings = settings
+
+    @property
+    def config_path(self) -> Path:
+        """Return the persistent configuration file path."""
+        return self.config_file
 
     @property
     def settings(self) -> ForgexSettings:
