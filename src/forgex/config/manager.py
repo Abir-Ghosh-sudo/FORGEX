@@ -86,7 +86,7 @@ class ConfigurationManager:
             if not isinstance(data, dict):
                 raise ValueError("Configuration root must be a JSON object.")
 
-            self._settings = ForgexSettings.model_validate(data)
+            self._settings = ForgexSettings()
 
             logger.info(
                 "Configuration loaded from %s",
@@ -136,6 +136,7 @@ class ConfigurationManager:
 
             os.replace(temporary_path, self.config_file)
             self._settings = active_settings
+            clear_settings_cache()
 
             logger.info(
                 "Configuration saved to %s",
@@ -191,6 +192,9 @@ class ConfigurationManager:
     def reset(self) -> ForgexSettings:
         """Reset configuration to default and environment settings."""
 
+        if self.exists():
+            self.config_file.unlink()
+        clear_settings_cache()
         self._settings = ForgexSettings()
         self.save(self._settings)
 
@@ -209,6 +213,7 @@ class ConfigurationManager:
         except OSError as exc:
             raise OSError(f"Failed to delete configuration file: {exc}") from exc
 
+        clear_settings_cache()
         logger.info("FORGEX configuration file deleted.")
         return True
 
