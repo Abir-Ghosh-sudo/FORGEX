@@ -82,8 +82,20 @@ class OllamaProvider(BaseModelProvider):
 
         try:
             data = self._chat_http(payload)
+            if data.get("error"):
+                detail = str(data["error"])
+                if "model" in detail.lower() and "not found" in detail.lower():
+                    raise ModelNotFoundError(
+                        detail, provider=self.provider_name, model=self.model_name
+                    )
+                raise ModelInferenceError(detail, provider=self.provider_name)
             message = data.get("message") or {}
             text = str(message.get("content", ""))
+            if not text.strip():
+                raise ModelInferenceError(
+                    "Ollama returned an empty assistant response.",
+                    provider=self.provider_name,
+                )
             return GenerationResult(
                 text=text,
                 model=str(data.get("model", self.model_name)),
@@ -260,6 +272,7 @@ class OllamaProvider(BaseModelProvider):
             text=True,
             timeout=30,
             check=False,
+            env={**os.environ, "OLLAMA_HOST": base_url},
         )
         if proc.returncode != 0:
             raise ModelInferenceError(
