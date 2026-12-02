@@ -62,11 +62,16 @@ class FileRetriever:
         *,
         start_line: int | None = None,
         end_line: int | None = None,
+        max_bytes: int = 2 * 1024 * 1024,
     ) -> str:
-        """Read a workspace file with optional one-based line range."""
+        """Read a bounded workspace file with an optional one-based line range."""
+        if max_bytes < 1:
+            raise ValueError("max_bytes must be positive.")
         resolved = self._resolver.resolve(path, expected_type="file")
         if not resolved.exists:
             raise FileNotFoundError(path)
+        if resolved.absolute.stat().st_size > max_bytes:
+            raise ValueError(f"File exceeds read limit ({max_bytes} bytes): {path}")
         if start_line is not None and start_line < 1:
             raise ValueError("start_line must be at least 1.")
         if end_line is not None and end_line < 1:
