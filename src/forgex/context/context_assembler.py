@@ -85,7 +85,9 @@ class ContextAssembler:
             )
             cost = self._estimate_tokens(block)
             if used + cost > budget:
-                break
+                # A large high-ranked chunk must not starve later compact
+                # chunks that still fit within the remaining context budget.
+                continue
             parts.append(block)
             used += cost
             seen_chunks.add(chunk_key)
