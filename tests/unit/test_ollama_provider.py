@@ -125,3 +125,24 @@ def test_list_models_returns_empty_api_result_without_cli(monkeypatch: pytest.Mo
     monkeypatch.setattr("forgex.models.providers.ollama.shutil.which", lambda _: None)
 
     assert OllamaProvider.list_local_models("http://remote:11434") == []
+
+
+
+def test_cli_generation_uses_stdin_for_large_prompts(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = OllamaProvider(model_name="coder:latest")
+    monkeypatch.setattr("forgex.models.providers.ollama.shutil.which", lambda _: "ollama")
+    captured: dict[str, object] = {}
+
+    def fake_run(command, **kwargs):
+        captured["command"] = command
+        captured["input"] = kwargs["input"]
+        captured["host"] = kwargs["env"]["OLLAMA_HOST"]
+        return type("Proc", (), {"returncode": 0, "stdout": "answer", "stderr": ""})()
+
+    monkeypatch.setattr("forgex.models.providers.ollama.subprocess.run", fake_run)
+    result = provider._chat_cli([ModelMessage(role="user", content="x" * 50000)])
+
+    assert captured["command"] == ["ollama", "run", "coder:latest"]
+    assert len(captured["input"]) > 50000
+    assert captured["host"] == provider.base_url
+    assert result.text == "answer"
