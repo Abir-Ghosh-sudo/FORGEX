@@ -300,3 +300,16 @@ def test_auto_router_keeps_ollama_tag_on_ollama_provider(monkeypatch):
     monkeypatch.setattr(router, "_module_available", lambda _: True)
 
     assert router._select_provider(settings, model_path=None) == "ollama"
+
+
+
+def test_auto_router_detects_ollama_role_model_override(monkeypatch):
+    settings = ModelSettings(provider="auto", model_name="Qwen/Qwen2.5-Coder")
+    router = ModelRouter()
+    monkeypatch.setattr("forgex.models.router.shutil.which", lambda _: None)
+    monkeypatch.setattr(router, "_module_available", lambda _: True)
+
+    route = router.resolve(settings, model_override="qwen2.5:3b")
+
+    assert route.provider == "ollama"
+    assert route.model_name == "qwen2.5:3b"
