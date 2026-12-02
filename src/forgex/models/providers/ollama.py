@@ -137,7 +137,13 @@ class OllamaProvider(BaseModelProvider):
         try:
             with request.urlopen(req, timeout=self.request_timeout_seconds) as resp:
                 raw = resp.read().decode("utf-8", errors="replace")
-                return json.loads(raw) if raw else {}
+                data = json.loads(raw) if raw else {}
+                if not isinstance(data, dict):
+                    raise ModelInferenceError(
+                        "Invalid Ollama HTTP response (expected a JSON object).",
+                        provider=self.provider_name,
+                    )
+                return data
         except error.HTTPError as exc:
             detail = ""
             try:
@@ -203,8 +209,14 @@ class OllamaProvider(BaseModelProvider):
                     model=self.model_name,
                 )
             raise ModelInferenceError(err, provider=self.provider_name)
+        output = (proc.stdout or "").strip()
+        if not output:
+            raise ModelInferenceError(
+                "Ollama CLI returned an empty assistant response.",
+                provider=self.provider_name,
+            )
         return GenerationResult(
-            text=(proc.stdout or "").strip(),
+            text=output,
             model=self.model_name,
             provider=self.provider_name,
             finish_reason="stop",
