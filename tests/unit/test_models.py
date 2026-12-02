@@ -250,3 +250,43 @@ def test_async_provider_keeps_model_not_found_error(monkeypatch):
         asyncio.run(
             provider.generate_async([{"role": "user", "content": "hello"}])
         )
+
+
+
+def test_context_budget_preserves_latest_user_task_with_large_system_context():
+    budgeter = ContextBudgeter(
+        context_window=1024,
+        reserved_output_tokens=128,
+        safety_margin_tokens=64,
+    )
+    messages = [
+        {"role": "system", "content": "repository context " * 5000},
+        {"role": "user", "content": "old request " * 500},
+        {"role": "user", "content": "LATEST TASK: fix Ollama routing " * 500},
+    ]
+
+    fitted, budget = budgeter.fit_messages(messages)
+
+    assert fitted
+    assert fitted[-1].role == "user"
+    assert "LATEST TASK: fix Ollama routing" in fitted[-1].content
+    assert budget.fits is True
+    assert budget.truncated is True
+    assert budget.estimated_prompt_tokens <= budget.prompt_budget_tokens
+
+
+def test_context_budget_does_not_let_system_prompt_overrun_input_budget():
+    budgeter = ContextBudgeter(
+        context_window=512,
+        reserved_output_tokens=128,
+        safety_margin_tokens=64,
+    )
+    fitted, budget = budgeter.fit_messages(
+        [
+            {"role": "system", "content": "very long system " * 3000},
+            {"role": "user", "content": "keep this task"},
+        ]
+    )
+
+    assert fitted[-1].content == "keep this task"
+    assert budget.fits is True
