@@ -146,3 +146,23 @@ def test_cli_generation_uses_stdin_for_large_prompts(monkeypatch: pytest.MonkeyP
     assert len(captured["input"]) > 50000
     assert captured["host"] == provider.base_url
     assert result.text == "answer"
+
+
+
+def test_invalid_http_json_does_not_trigger_cli_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = OllamaProvider(model_name="coder:latest")
+    monkeypatch.setattr(
+        "forgex.models.providers.ollama.request.urlopen",
+        lambda *args, **kwargs: FakeResponse(b"not-json"),
+    )
+    called = False
+
+    def cli(*args, **kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("Malformed HTTP response must not be retried")
+
+    monkeypatch.setattr(provider, "_chat_cli", cli)
+    with pytest.raises(ModelInferenceError, match="Invalid Ollama HTTP response"):
+        provider._generate_sync([ModelMessage(role="user", content="hello")])
+    assert called is False
