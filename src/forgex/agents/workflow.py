@@ -48,9 +48,7 @@ def build_default_agent_workflow(
         raise ValueError("max_test_cycles must be >= 0.")
 
     agent_model = (
-        RoleModelRouter(model)
-        if model is not None and hasattr(model, "settings")
-        else model
+        RoleModelRouter(model) if model is not None and hasattr(model, "settings") else model
     )
     planner = PlannerNode(model=agent_model)
     coder = CoderNode(
