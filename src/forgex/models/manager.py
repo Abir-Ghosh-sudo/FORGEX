@@ -89,6 +89,7 @@ class ModelManager:
             self.settings.ollama_base_url,
             self.settings.ollama_num_threads,
             self.settings.ollama_keep_alive,
+            self.settings.ollama_num_batch,
             self.settings.openai_base_url,
             hashlib.sha256((self.settings.openai_api_key or "").encode()).hexdigest(),
             self.settings.trust_remote_code,
@@ -253,6 +254,7 @@ class ModelManager:
                 base_url=self.settings.ollama_base_url,
                 num_threads=self.settings.ollama_num_threads,
                 keep_alive=self.settings.ollama_keep_alive,
+                num_batch=self.settings.ollama_num_batch,
                 **common,
             )
         if route.provider == "llama_cpp":
