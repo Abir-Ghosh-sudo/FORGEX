@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import threading
 from pathlib import Path
@@ -36,8 +37,8 @@ class ModelManager:
         )
         self._provider: BaseModelProvider | None = None
         self._route: ModelRoute | None = None
-        self._providers: dict[tuple[str, str, str | None], BaseModelProvider] = {}
-        self._routes: dict[tuple[str, str, str | None], ModelRoute] = {}
+        self._providers: dict[tuple[Any, ...], BaseModelProvider] = {}
+        self._routes: dict[tuple[Any, ...], ModelRoute] = {}
         self._provider_lock = threading.RLock()
 
     @property
@@ -80,6 +81,18 @@ class ModelManager:
             route.provider,
             route.model_name,
             str(route.model_path) if route.model_path else None,
+            route.context_window,
+            route.max_output_tokens,
+            route.temperature,
+            route.top_p,
+            route.request_timeout_seconds,
+            self.settings.ollama_base_url,
+            self.settings.ollama_num_threads,
+            self.settings.ollama_keep_alive,
+            self.settings.openai_base_url,
+            hashlib.sha256((self.settings.openai_api_key or "").encode()).hexdigest(),
+            self.settings.trust_remote_code,
+            self.settings.local_files_only,
         )
         with self._provider_lock:
             if force_new and key in self._providers:
