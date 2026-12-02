@@ -114,12 +114,14 @@ class ModelRouter:
                 return "transformers"
         if shutil.which("ollama"):
             return "ollama"
+        # Ollama tags such as qwen2.5-coder:1.5b are not Hugging Face repo IDs.
+        # Route them to Ollama even when only a configured daemon is available.
+        if ":" in settings.model_name:
+            return "ollama"
         if self._module_available("llama_cpp") and model_path:
             return "llama_cpp"
         if self._module_available("transformers"):
             return "transformers"
-        if shutil.which("ollama"):
-            return "ollama"
         raise ModelRoutingError(
             "No local model provider available. Install/start Ollama, "
             "or install llama-cpp-python/transformers with a local model."
