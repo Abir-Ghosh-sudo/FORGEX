@@ -121,3 +121,27 @@ def test_workspace_rag_file_limit_counts_only_indexable_files(tmp_path):
 def test_workspace_rag_rejects_invalid_index_limits(tmp_path, kwargs):
     with pytest.raises(ValueError):
         WorkspaceRAG(tmp_path, **kwargs)
+
+
+def test_workspace_rag_rebuilds_after_file_edit(tmp_path):
+    source = tmp_path / "module.py"
+    source.write_text("def resolve_account(): pass", encoding="utf-8")
+    rag = WorkspaceRAG(tmp_path)
+    assert rag.retrieve("resolve account")
+
+    source.write_text("def reconcile_invoice(): pass", encoding="utf-8")
+
+    results = rag.retrieve("reconcile invoice")
+    assert results
+    assert "reconcile_invoice" in results[0].text
+
+
+def test_workspace_rag_rebuilds_after_file_removal(tmp_path):
+    source = tmp_path / "module.py"
+    source.write_text("def resolve_account(): pass", encoding="utf-8")
+    rag = WorkspaceRAG(tmp_path)
+    assert rag.retrieve("resolve account")
+
+    source.unlink()
+
+    assert rag.retrieve("resolve account") == []
