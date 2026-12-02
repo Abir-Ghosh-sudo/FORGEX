@@ -189,7 +189,8 @@ class WorkspaceRAG:
         if self._index is None:
             indexed: list[tuple[str, int, str, Counter[str]]] = []
             eligible_files = 0
-            for relative in sorted(self.retriever.find("*")):
+            scan_limit = max(self.max_files, min(20_000, self.max_files * 50))
+            for relative in self.retriever.find("*", max_results=scan_limit):
                 if eligible_files >= self.max_files:
                     break
                 path = self.workspace / relative
