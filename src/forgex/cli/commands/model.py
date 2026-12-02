@@ -79,25 +79,18 @@ def model_status() -> None:
 def list_models() -> None:
     """List models available in the local Ollama installation."""
     try:
-        result = _run_ollama(["list"])
-    except (RuntimeError, subprocess.TimeoutExpired) as exc:
+        models = ModelManager(_get_model_settings()).list_ollama_models()
+    except Exception as exc:
         console.print(f"[red]Unable to list models:[/red] {exc}")
         raise typer.Exit(code=1) from exc
 
-    if result.returncode != 0:
-        console.print(
-            f"[red]Ollama returned an error:[/red] {result.stderr.strip() or 'Unknown error'}"
-        )
-        raise typer.Exit(code=1)
-
-    output = result.stdout.strip()
-
-    if not output:
-        console.print("[yellow]No local Ollama models found.[/yellow]")
+    if not models:
+        console.print("[yellow]No Ollama models found at the configured endpoint.[/yellow]")
         return
 
-    console.print("[bold cyan]Installed Local Models[/bold cyan]")
-    console.print(output)
+    console.print("[bold cyan]Installed Ollama Models[/bold cyan]")
+    for name in models:
+        console.print(f"  • {name}")
 
 
 @app.command("pull")
