@@ -247,29 +247,13 @@ class ForgexApplication:
         )
 
     async def shutdown(self) -> None:
-        """Gracefully shut down the application."""
-
+        """Gracefully shut down the application and release model resources."""
         if self._shutdown:
             return
 
-        if not self._started:
-            try:
-                await self.terminal_executor.close(wait=True)
-                await self.process_supervisor.shutdown()
-                await self.context.close()
-            finally:
-                try:
-                    if self.model_manager is not None:
-                        close = getattr(self.model_manager, "close", None)
-                        if callable(close):
-                            close()
-                finally:
-                    self._shutdown = True
-            logger.debug("Unstarted FORGEX application resources closed.")
-            return
-
         try:
-            await self.lifecycle.shutdown()
+            if self._started:
+                await self.lifecycle.shutdown()
         finally:
             try:
                 await self.terminal_executor.close(wait=True)
@@ -277,14 +261,17 @@ class ForgexApplication:
                 try:
                     await self.process_supervisor.shutdown()
                 finally:
-                try:
-                    if self.model_manager is not None:
-                        close = getattr(self.model_manager, "close", None)
-                        if callable(close):
-                            close()
-                finally:
-                    self._started = False
-                    self._shutdown = True
+                    try:
+                        await self.context.close()
+                    finally:
+                        try:
+                            if self.model_manager is not None:
+                                close = getattr(self.model_manager, "close", None)
+                                if callable(close):
+                                    close()
+                        finally:
+                            self._started = False
+                            self._shutdown = True
 
         logger.info("FORGEX application shut down.")
 
