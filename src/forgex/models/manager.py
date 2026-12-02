@@ -121,12 +121,19 @@ class ModelManager:
             model_path=kwargs.pop("model_path", None),
             force_new=bool(kwargs.pop("force_new_provider", False)),
         )
+        output_limit = min(
+            provider.max_output_tokens,
+            max(1, provider.context_window - 128),
+        )
+        requested_output = kwargs.get("max_output_tokens", output_limit)
+        try:
+            output_limit = min(output_limit, max(1, int(requested_output)))
+        except (TypeError, ValueError):
+            output_limit = min(output_limit, provider.max_output_tokens)
+        kwargs["max_output_tokens"] = output_limit
         budgeter = ContextBudgeter(
             context_window=provider.context_window,
-            reserved_output_tokens=min(
-                provider.max_output_tokens,
-                kwargs.get("max_output_tokens", provider.max_output_tokens),
-            ),
+            reserved_output_tokens=output_limit,
         )
         fitted, _budget = budgeter.fit_messages(provider.normalize_messages(messages))
         return provider.generate([message.to_dict() for message in fitted], **kwargs)
@@ -148,12 +155,19 @@ class ModelManager:
                 force_new=force_new,
             )
         )
+        output_limit = min(
+            provider.max_output_tokens,
+            max(1, provider.context_window - 128),
+        )
+        requested_output = kwargs.get("max_output_tokens", output_limit)
+        try:
+            output_limit = min(output_limit, max(1, int(requested_output)))
+        except (TypeError, ValueError):
+            output_limit = min(output_limit, provider.max_output_tokens)
+        kwargs["max_output_tokens"] = output_limit
         budgeter = ContextBudgeter(
             context_window=provider.context_window,
-            reserved_output_tokens=min(
-                provider.max_output_tokens,
-                kwargs.get("max_output_tokens", provider.max_output_tokens),
-            ),
+            reserved_output_tokens=output_limit,
         )
         fitted, _budget = budgeter.fit_messages(provider.normalize_messages(messages))
         return await provider.generate_async([message.to_dict() for message in fitted], **kwargs)
