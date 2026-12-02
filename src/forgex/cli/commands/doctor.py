@@ -10,6 +10,8 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from forgex.config import get_settings
+from forgex.models.providers.ollama import OllamaProvider
 from forgex.utils.system import get_hardware_info, get_system_info
 
 console = Console()
@@ -34,19 +36,65 @@ def _check_python() -> DiagnosticResult:
 
 
 def _check_ollama() -> DiagnosticResult:
-    executable = shutil.which("ollama")
+    """Check the configured Ollama daemon and required model availability."""
+    settings = get_settings().model
+    configured_models = {
+        str(name).strip()
+        for name in (
+            settings.model_name,
+            settings.planner_model,
+            settings.coder_model,
+            settings.reviewer_model,
+            settings.tester_model,
+        )
+        if name and str(name).strip()
+    }
+    ollama_is_expected = settings.provider == "ollama" or (
+        settings.provider == "auto"
+        and any(":" in model_name for model_name in configured_models)
+    )
 
-    if executable:
+    provider = OllamaProvider(
+        model_name=settings.model_name,
+        base_url=settings.ollama_base_url,
+    )
+    if not provider.is_available():
+        executable = shutil.which("ollama")
+        details = (
+            f"CLI found at {executable}, but daemon is unreachable at "
+            f"{settings.ollama_base_url}. Start it with 'ollama serve'."
+            if executable
+            else f"Daemon is unreachable at {settings.ollama_base_url}."
+        )
         return DiagnosticResult(
             name="Ollama",
-            status="PASS",
-            details=executable,
+            status="WARN" if ollama_is_expected else "INFO",
+            details=details,
+        )
+
+    try:
+        installed = set(OllamaProvider.list_local_models(settings.ollama_base_url))
+    except Exception as exc:
+        return DiagnosticResult(
+            name="Ollama",
+            status="WARN" if ollama_is_expected else "INFO",
+            details=f"Daemon responds, but model inventory failed: {exc}",
+        )
+
+    missing = sorted(configured_models - installed)
+    if missing:
+        commands = " | ".join(f"forgex model pull {name}" for name in missing)
+        return DiagnosticResult(
+            name="Ollama",
+            status="WARN" if ollama_is_expected else "INFO",
+            details=f"Daemon reachable; missing configured models: {', '.join(missing)}. "
+            f"Install with: {commands}",
         )
 
     return DiagnosticResult(
         name="Ollama",
-        status="INFO",
-        details="Not installed or not available in PATH",
+        status="PASS",
+        details=f"Daemon reachable; {len(configured_models)} configured model(s) installed.",
     )
 
 
