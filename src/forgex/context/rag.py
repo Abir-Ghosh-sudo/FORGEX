@@ -177,8 +177,8 @@ class WorkspaceRAG:
             path = self.workspace / relative
             try:
                 stat = path.stat()
-            if stat.st_size <= self.max_file_bytes:
-                signature.append((relative, stat.st_size, stat.st_mtime_ns))
+                if stat.st_size <= self.max_file_bytes:
+                    signature.append((relative, stat.st_size, stat.st_mtime_ns))
         return tuple(signature)
 
     @staticmethod
