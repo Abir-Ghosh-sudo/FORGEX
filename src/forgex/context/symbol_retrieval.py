@@ -37,8 +37,13 @@ class SymbolRetriever:
     PY_SYMBOL_RE = re.compile(r"(?:^\s*(?:def|class|async\s+def)\s+([A-Za-z_][A-Za-z0-9_]*))")
     IMPORT_RE = re.compile(r"(?:^\s*(?:import|from)\s+([A-Za-z_][A-Za-z0-9_.]*))")
 
-    def __init__(self, workspace: Path) -> None:
-        self.workspace = Path(workspace).expanduser().resolve()
+    def __init__(self, workspace: Path, *, max_files: int = 10000, max_file_bytes: int = 512000) -> None:
+        if max_files < 1 or max_file_bytes < 1:
+            raise ValueError("Symbol scan limits must be positive.")
+        self.retriever = FileRetriever(Path(workspace).expanduser().resolve())
+        self.workspace = self.retriever.workspace
+        self.max_files = max_files
+        self.max_file_bytes = max_file_bytes
         self._tree_sitter_available = self._check_tree_sitter()
 
     def _check_tree_sitter(self) -> bool:
