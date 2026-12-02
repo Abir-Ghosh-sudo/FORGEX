@@ -68,6 +68,7 @@ class ContextBudgeter:
         self,
         messages: Sequence[ModelMessage | Mapping[str, object]],
     ) -> tuple[list[ModelMessage], ContextBudget]:
+        """Fit messages while preserving system guidance and the newest request."""
         normalized: list[ModelMessage] = []
         for msg in messages:
             if isinstance(msg, ModelMessage):
@@ -88,40 +89,60 @@ class ContextBudgeter:
             )
             return [], budget
 
-        system: list[ModelMessage] = []
-        rest: list[ModelMessage] = []
-        for msg in normalized:
-            if msg.role.lower() == "system":
-                system.append(msg)
-            else:
-                rest.append(msg)
-
+        limit = self.prompt_budget_tokens
+        system = [msg for msg in normalized if msg.role.lower() == "system"]
+        rest = [msg for msg in normalized if msg.role.lower() != "system"]
         truncated = False
-        kept_reversed: list[ModelMessage] = []
-        used = self.estimate_messages(system)
+        fitted_system: list[ModelMessage] = []
+        used = 0
 
-        for msg in reversed(rest):
+        # System/RAG context must not consume the entire prompt and evict the
+        # user's actual task. Keep it within half the available input budget.
+        system_limit = max(32, limit // 2)
+        for msg in system:
             cost = self.estimate_messages([msg])
-            if used + cost <= self.prompt_budget_tokens or not kept_reversed:
-                if used + cost > self.prompt_budget_tokens and not kept_reversed:
-                    trimmed = self._trim_message(msg, self.prompt_budget_tokens - used)
-                    kept_reversed.append(trimmed)
-                    used += self.estimate_messages([trimmed])
-                    truncated = True
-                else:
-                    kept_reversed.append(msg)
-                    used += cost
+            remaining = system_limit - used
+            if cost <= remaining:
+                fitted_system.append(msg)
+                used += cost
+            elif remaining > 8:
+                trimmed = self._trim_message(msg, remaining)
+                fitted_system.append(trimmed)
+                used += self.estimate_messages([trimmed])
+                truncated = True
             else:
                 truncated = True
 
-        fitted = system + list(reversed(kept_reversed))
+        kept_reversed: list[ModelMessage] = []
+        for msg in reversed(rest):
+            cost = self.estimate_messages([msg])
+            remaining = limit - used
+            if cost <= remaining:
+                kept_reversed.append(msg)
+                used += cost
+                continue
+
+            # Preserve the latest user/assistant turn by trimming its content
+            # to the remaining budget. Older messages are discarded first.
+            if not kept_reversed and remaining > 8:
+                role_cost = self.estimate_tokens(msg.role) + 4
+                trimmed = self._trim_message(msg, max(0, remaining - role_cost))
+                trimmed_cost = self.estimate_messages([trimmed])
+                if trimmed_cost <= remaining:
+                    kept_reversed.append(trimmed)
+                    used += trimmed_cost
+                else:
+                    truncated = True
+            truncated = True
+
+        fitted = fitted_system + list(reversed(kept_reversed))
         estimated = self.estimate_messages(fitted)
-        fits = estimated <= self.prompt_budget_tokens
+        fits = estimated <= limit
         budget = ContextBudget(
             context_window=self.context_window,
             reserved_output_tokens=self.reserved_output_tokens,
             safety_margin_tokens=self.safety_margin_tokens,
-            prompt_budget_tokens=self.prompt_budget_tokens,
+            prompt_budget_tokens=limit,
             estimated_prompt_tokens=estimated,
             fits=fits,
             truncated=truncated,
@@ -130,12 +151,13 @@ class ContextBudgeter:
         return fitted, budget
 
     def _trim_message(self, message: ModelMessage, remaining_tokens: int) -> ModelMessage:
-        max_chars = max(64, int(remaining_tokens * self.chars_per_token))
         content = message.content
-        if len(content) <= max_chars:
+        available_chars = max(0, int(max(0, remaining_tokens) * self.chars_per_token))
+        if len(content) <= available_chars:
             return message
-        head = content[: max_chars - 40]
-        trimmed = head + "\n...[truncated for context budget]..."
+        suffix = "\\n...[truncated for context budget]..."
+        max_content_chars = max(0, available_chars - len(suffix))
+        trimmed = content[:max_content_chars] + suffix
         return ModelMessage(
             role=message.role,
             content=trimmed,
