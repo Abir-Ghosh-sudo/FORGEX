@@ -121,3 +121,28 @@ def test_workspace_rag_file_limit_counts_only_indexable_files(tmp_path):
 def test_workspace_rag_rejects_invalid_index_limits(tmp_path, kwargs):
     with pytest.raises(ValueError):
         WorkspaceRAG(tmp_path, **kwargs)
+
+
+def test_workspace_rag_refreshes_when_file_changes(tmp_path):
+    source = tmp_path / "auth.py"
+    source.write_text("def authenticate_user(): pass", encoding="utf-8")
+    rag = WorkspaceRAG(tmp_path)
+    assert rag.retrieve("authenticate user")
+
+    source.write_text("def authorize_payment(): pass", encoding="utf-8")
+
+    results = rag.retrieve("authorize payment")
+    assert results
+    assert results[0].source == "auth.py"
+    assert "authorize_payment" in results[0].text
+
+
+def test_workspace_rag_refreshes_when_file_is_deleted(tmp_path):
+    source = tmp_path / "auth.py"
+    source.write_text("def authenticate_user(): pass", encoding="utf-8")
+    rag = WorkspaceRAG(tmp_path)
+    assert rag.retrieve("authenticate user")
+
+    source.unlink()
+
+    assert rag.retrieve("authenticate user") == []
