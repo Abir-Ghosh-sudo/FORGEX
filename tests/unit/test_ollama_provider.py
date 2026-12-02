@@ -1,0 +1,116 @@
+"""Regression tests for the Ollama HTTP and CLI integration."""
+
+from __future__ import annotations
+
+import json
+from urllib.error import URLError
+
+import pytest
+
+from forgex.models.base import GenerationResult, ModelMessage
+from forgex.models.errors import ModelInferenceError, ModelNotFoundError
+from forgex.models.providers.ollama import OllamaProvider
+
+
+class FakeResponse:
+    status = 200
+
+    def __init__(self, body: bytes) -> None:
+        self.body = body
+
+    def __enter__(self) -> FakeResponse:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+    def read(self) -> bytes:
+        return self.body
+
+
+def test_pull_model_uses_configured_http_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_urlopen(req, timeout):
+        captured["url"] = req.full_url
+        captured["payload"] = json.loads(req.data.decode("utf-8"))
+        captured["timeout"] = timeout
+        return FakeResponse(b'{"status":"success"}')
+
+    monkeypatch.setattr("forgex.models.providers.ollama.request.urlopen", fake_urlopen)
+
+    success, message = OllamaProvider.pull_model("qwen:latest", "http://remote:11434/")
+
+    assert success is True
+    assert message == "success"
+    assert captured["url"] == "http://remote:11434/api/pull"
+    assert captured["payload"] == {"name": "qwen:latest", "stream": False}
+    assert captured["timeout"] == 3600
+
+
+def test_pull_model_rejects_empty_name() -> None:
+    assert OllamaProvider.pull_model("  ") == (False, "Model name cannot be empty.")
+
+
+def test_pull_model_cli_fallback_uses_configured_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "forgex.models.providers.ollama.request.urlopen",
+        lambda *args, **kwargs: (_ for _ in ()).throw(URLError("offline")),
+    )
+    monkeypatch.setattr("forgex.models.providers.ollama.shutil.which", lambda _: "/bin/ollama")
+    captured: dict[str, object] = {}
+
+    def fake_run(command, **kwargs):
+        captured["command"] = command
+        captured["env"] = kwargs["env"]
+        return type("Proc", (), {"returncode": 0, "stdout": "success", "stderr": ""})()
+
+    monkeypatch.setattr("forgex.models.providers.ollama.subprocess.run", fake_run)
+
+    assert OllamaProvider.pull_model("coder:latest", "http://remote:11434") == (
+        True,
+        "success",
+    )
+    assert captured["env"]["OLLAMA_HOST"] == "http://remote:11434"
+
+
+def test_generation_falls_back_to_cli_only_when_daemon_is_unreachable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = OllamaProvider(model_name="coder:latest")
+    expected = GenerationResult(text="fallback", model="coder:latest", provider="ollama")
+    monkeypatch.setattr(
+        provider,
+        "_chat_http",
+        lambda _: (_ for _ in ()).throw(
+            ModelInferenceError("Cannot reach Ollama at localhost", provider="ollama")
+        ),
+    )
+    monkeypatch.setattr(provider, "_chat_cli", lambda *args, **kwargs: expected)
+
+    result = provider._generate_sync([ModelMessage(role="user", content="hi")])
+
+    assert result is expected
+
+
+def test_missing_model_does_not_trigger_cli_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = OllamaProvider(model_name="missing:latest")
+    called = False
+
+    def missing(_):
+        raise ModelNotFoundError("model missing", provider="ollama", model="missing:latest")
+
+    def cli(*args, **kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("CLI fallback should not run")
+
+    monkeypatch.setattr(provider, "_chat_http", missing)
+    monkeypatch.setattr(provider, "_chat_cli", cli)
+
+    with pytest.raises(ModelNotFoundError):
+        provider._generate_sync([ModelMessage(role="user", content="hi")])
+
+    assert called is False
