@@ -86,7 +86,12 @@ class ConfigurationManager:
             if not isinstance(data, dict):
                 raise ValueError("Configuration root must be a JSON object.")
 
-            self._settings = ForgexSettings()
+            default_dir = Path(user_config_dir("FORGEX", "FORGEX")).resolve()
+            self._settings = (
+                ForgexSettings()
+                if self.config_dir == default_dir
+                else ForgexSettings.model_validate(data)
+            )
 
             logger.info(
                 "Configuration loaded from %s",
