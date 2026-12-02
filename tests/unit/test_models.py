@@ -290,3 +290,13 @@ def test_context_budget_does_not_let_system_prompt_overrun_input_budget():
 
     assert fitted[-1].content == "keep this task"
     assert budget.fits is True
+
+
+
+def test_auto_router_keeps_ollama_tag_on_ollama_provider(monkeypatch):
+    settings = ModelSettings(provider="auto", model_name="qwen2.5-coder:1.5b")
+    router = ModelRouter()
+    monkeypatch.setattr("forgex.models.router.shutil.which", lambda _: None)
+    monkeypatch.setattr(router, "_module_available", lambda _: True)
+
+    assert router._select_provider(settings, model_path=None) == "ollama"
