@@ -158,3 +158,17 @@ def test_context_assembler_keeps_multiple_relevant_chunks_from_same_file(tmp_pat
 
     assert len({chunk.chunk_index for chunk in retrieved}) >= 2
     assert context.count("### Retrieved source: long_source.py") >= 2
+
+
+def test_context_assembler_skips_oversized_focus_file_and_keeps_later_files(tmp_path):
+    (tmp_path / "large.txt").write_text("x" * 12000, encoding="utf-8")
+    (tmp_path / "small.py").write_text("def important_function(): pass", encoding="utf-8")
+
+    context = ContextAssembler(tmp_path).assemble(
+        task="inspect focused files",
+        focus_files=["large.txt", "small.py"],
+        max_tokens=512,
+    )
+
+    assert "### Focus file: small.py" in context
+    assert "important_function" in context
