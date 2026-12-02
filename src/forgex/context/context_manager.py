@@ -131,9 +131,10 @@ class ContextManager:
             ".php": "PHP",
         }
         found: set[str] = set()
-        for p in self.workspace.rglob("*"):
-            if p.is_file() and p.suffix.lower() in extensions:
-                found.add(extensions[p.suffix.lower()])
+        for relative in self.retriever.find("*", max_results=10000):
+            extension = Path(relative).suffix.lower()
+            if extension in extensions:
+                found.add(extensions[extension])
         return sorted(found)
 
     def _detect_project_type(
@@ -188,21 +189,20 @@ class ContextManager:
 
     def _collect_imports(self) -> dict[str, list[str]]:
         imports: dict[str, list[str]] = {}
-        try:
-            for p in self.workspace.rglob("*.py"):
-                rel = p.relative_to(self.workspace)
-                try:
-                    text = p.read_text(encoding="utf-8", errors="ignore")
-                    found: list[str] = []
-                    for line in text.splitlines():
-                        stripped = line.strip()
-                        if stripped.startswith("import ") or stripped.startswith("from "):
-                            found.append(stripped[:120])
-                    imports[str(rel)] = found[:20]
-                except Exception:
+        for relative in self.retriever.find("*.py", max_results=2000):
+            try:
+                resolved = self.retriever._resolve(relative, must_exist=True)
+                if resolved.absolute.stat().st_size > 512_000:
                     continue
-        except Exception:
-            pass
+                text = self.retriever.read(relative)
+            except (OSError, ValueError):
+                continue
+            found = []
+            for line in text.splitlines():
+                stripped = line.strip()
+                if stripped.startswith("import ") or stripped.startswith("from "):
+                    found.append(stripped[:120])
+            imports[relative] = found[:20]
         return imports
 
     def _estimate_tokens(self, text: str) -> int:
