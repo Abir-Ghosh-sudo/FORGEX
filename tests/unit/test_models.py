@@ -135,6 +135,8 @@ def test_low_resource_model_defaults_are_safe_for_laptops():
     assert settings.context_window == 4096
     assert settings.max_output_tokens == 1024
     assert settings.ollama_num_threads == 4
+    assert settings.ollama_num_batch == 64
+    assert settings.ollama_keep_alive == "0"
 
 
 def test_ollama_provider_applies_resource_limits(monkeypatch):
@@ -143,6 +145,7 @@ def test_ollama_provider_applies_resource_limits(monkeypatch):
     provider = OllamaProvider(
         model_name="test-model",
         num_threads=2,
+        num_batch=32,
         keep_alive="1m",
     )
     captured = {}
@@ -163,7 +166,7 @@ def test_ollama_provider_applies_resource_limits(monkeypatch):
     assert captured["keep_alive"] == "1m"
     assert captured["options"]["num_thread"] == 2
     assert captured["options"]["num_ctx"] == 8192
-    assert captured["options"]["num_batch"] == 128
+    assert captured["options"]["num_batch"] == 32
 
 
 def test_hardware_module_probe_does_not_import_ml_runtime(monkeypatch):
