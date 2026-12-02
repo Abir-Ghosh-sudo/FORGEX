@@ -395,9 +395,14 @@ class ChromaRAG:
             raise ValueError("Embedding provider returned inconsistent vector dimensions.")
         # Preserve the last good index if embedding fails or returns invalid
         # vectors; only remove stale records after replacement data is ready.
+        # Upsert before deleting old chunks: a failed write must not destroy
+        # the last usable source index. IDs reused by unchanged chunks must not
+        # be deleted after the upsert.
+        current_ids = set(ids)
+        stale_ids = [old_id for old_id in stale_ids if old_id not in current_ids]
+        self.collection.upsert(ids=ids, documents=docs, embeddings=vectors, metadatas=metas)
         if stale_ids:
             self.collection.delete(ids=stale_ids)
-        self.collection.upsert(ids=ids, documents=docs, embeddings=vectors, metadatas=metas)
         return len(docs)
 
     def retrieve(self, query: str, *, top_k: int = 5) -> list[RetrievedChunk]:
