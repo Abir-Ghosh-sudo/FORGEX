@@ -127,13 +127,19 @@ def model_use(
     ),
 ) -> None:
     """Set the active model provider and model."""
-    settings = _get_model_settings()
-    settings.provider = provider
-    settings.model_name = model
-    console.print(f"[green]Model configured:[/green] provider={provider}, model={model}")
+    try:
+        updated = ConfigurationManager().update(
+            {"model": {"provider": provider, "model_name": model}}
+        )
+    except Exception as exc:
+        console.print(f"[red]Unable to save model configuration:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
     console.print(
-        "[yellow]Note:[/yellow] Changes apply to the current session only unless saved to .env."
+        f"[green]Model saved:[/green] provider={updated.model.provider}, "
+        f"model={updated.model.model_name}"
     )
+    console.print(f"[dim]Configuration file: {ConfigurationManager().config_path}[/dim]")
 
 
 @app.command("download")
