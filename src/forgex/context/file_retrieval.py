@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fnmatch
 import logging
+import os
 import shutil
 from pathlib import Path
 from typing import Any
@@ -129,27 +130,32 @@ class FileRetriever:
         case_sensitive: bool = False,
         max_results: int | None = None,
     ) -> tuple[str, ...]:
-        """Find files matching a glob pattern, skipping generated directories."""
+        """Find matching files with sorted, pruned directory traversal."""
         if max_results is not None and max_results < 1:
             raise ValueError("max_results must be positive.")
-
+        target = pattern if case_sensitive else pattern.casefold()
         results: list[str] = []
-        for path in sorted(self.workspace.rglob("*")):
-            if not path.is_file() or path.is_symlink():
-                continue
-            rel = path.relative_to(self.workspace).as_posix()
-            if any(part in self.EXCLUDED_DIRS for part in Path(rel).parts):
-                continue
-            if path.suffix.lower() in self.EXCLUDED_SUFFIXES:
-                continue
-            candidate = rel if case_sensitive else rel.lower()
-            target = pattern if case_sensitive else pattern.lower()
-            if fnmatch.fnmatch(candidate, target):
-                results.append(rel)
-                if max_results is not None and len(results) >= max_results:
-                    break
+        for current, directories, files in os.walk(
+            self.workspace, topdown=True, followlinks=False
+        ):
+            current_path = Path(current)
+            directories[:] = sorted(
+                name
+                for name in directories
+                if name not in self.EXCLUDED_DIRS
+                and not (current_path / name).is_symlink()
+            )
+            for name in sorted(files):
+                path = current_path / name
+                if path.is_symlink() or path.suffix.lower() in self.EXCLUDED_SUFFIXES:
+                    continue
+                relative = path.relative_to(self.workspace).as_posix()
+                candidate = relative if case_sensitive else relative.casefold()
+                if fnmatch.fnmatchcase(candidate, target):
+                    results.append(relative)
+                    if max_results is not None and len(results) >= max_results:
+                        return tuple(results)
         return tuple(results)
-
     def search_content(
         self,
         query: str,
