@@ -140,3 +140,21 @@ def test_context_manager_ignores_generated_directories(tmp_path):
     imports = manager._collect_imports()
     assert "app.py" in imports
     assert "node_modules/bad.py" not in imports
+
+
+
+def test_context_assembler_keeps_multiple_relevant_chunks_from_same_file(tmp_path):
+    source = tmp_path / "long_source.py"
+    first = "alpha_unique_symbol first_section\n" * 90
+    second = "beta_unique_symbol second_section\n" * 90
+    source.write_text(first + second, encoding="utf-8")
+
+    assembler = ContextAssembler(tmp_path)
+    retrieved = assembler.rag.retrieve("alpha beta unique symbol", top_k=8)
+    context = assembler.assemble(
+        task="alpha beta unique symbol",
+        max_tokens=10000,
+    )
+
+    assert len({chunk.chunk_index for chunk in retrieved}) >= 2
+    assert context.count("### Retrieved source: long_source.py") >= 2
