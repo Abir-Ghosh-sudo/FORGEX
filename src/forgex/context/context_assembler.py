@@ -59,7 +59,9 @@ class ContextAssembler:
             block = f"\n### Focus file: {relative}\n```\n{content}\n```\n"
             cost = self._estimate_tokens(block)
             if used + cost > budget:
-                break
+                # A large early focus file must not starve smaller, useful files
+                # later in the caller's explicit focus list.
+                continue
             parts.append(block)
             used += cost
             included.add(relative)
