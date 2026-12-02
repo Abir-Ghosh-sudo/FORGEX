@@ -18,7 +18,8 @@ from typing import Literal
 
 from platformdirs import user_cache_dir, user_config_dir, user_data_dir
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, JsonConfigSettingsSource, SettingsConfigDict
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings.sources import JsonConfigSettingsSource
 
 
 class ApplicationSettings(BaseSettings):
