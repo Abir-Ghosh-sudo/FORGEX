@@ -11,6 +11,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from forgex.context.file_retrieval import FileRetriever
+
 logger = logging.getLogger(__name__)
 
 
