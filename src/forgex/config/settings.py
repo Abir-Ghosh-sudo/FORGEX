@@ -202,6 +202,7 @@ class ForgexSettings(BaseSettings):
             JsonConfigSettingsSource(settings_cls),
             file_secret_settings,
         )
+
     app: ApplicationSettings = Field(default_factory=ApplicationSettings)
     model: ModelSettings = Field(default_factory=ModelSettings)
     runtime: RuntimeSettings = Field(default_factory=RuntimeSettings)
