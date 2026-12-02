@@ -166,3 +166,44 @@ def test_invalid_http_json_does_not_trigger_cli_retry(monkeypatch: pytest.Monkey
     with pytest.raises(ModelInferenceError, match="Invalid Ollama HTTP response"):
         provider._generate_sync([ModelMessage(role="user", content="hello")])
     assert called is False
+
+
+def test_is_available_checks_daemon_api_not_cli_presence(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = OllamaProvider(base_url="http://ollama.example:11434")
+    captured = {}
+
+    def fake_urlopen(req, timeout):
+        captured["url"] = req.full_url
+        captured["timeout"] = timeout
+        return FakeResponse(b'{"version":"0.5.0"}')
+
+    monkeypatch.setattr("forgex.models.providers.ollama.request.urlopen", fake_urlopen)
+    assert provider.is_available() is True
+    assert captured == {"url": "http://ollama.example:11434/api/version", "timeout": 3}
+
+
+def test_is_available_is_false_when_daemon_is_down_even_if_cli_exists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = OllamaProvider()
+    monkeypatch.setattr(
+        "forgex.models.providers.ollama.request.urlopen",
+        lambda *args, **kwargs: (_ for _ in ()).throw(URLError("connection refused")),
+    )
+    monkeypatch.setattr("forgex.models.providers.ollama.shutil.which", lambda _: "/usr/bin/ollama")
+    assert provider.is_available() is False
+
+
+def test_is_available_treats_http_error_as_reachable_daemon(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from urllib.error import HTTPError
+
+    provider = OllamaProvider()
+    monkeypatch.setattr(
+        "forgex.models.providers.ollama.request.urlopen",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            HTTPError("http://localhost:11434/api/version", 404, "not found", {}, None)
+        ),
+    )
+    assert provider.is_available() is True
