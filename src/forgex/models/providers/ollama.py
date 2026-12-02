@@ -238,12 +238,21 @@ class OllamaProvider(BaseModelProvider):
         return prompt + completion
 
     def is_available(self) -> bool:
+        """Return whether the configured Ollama daemon responds to its API.
+
+        Finding the CLI executable alone is not a health check: the daemon may
+        be stopped, and FORGEX performs inference against the HTTP endpoint.
+        """
         try:
-            req = request.Request(url=f"{self.base_url}/api/tags", method="GET")
+            req = request.Request(url=f"{self.base_url}/api/version", method="GET")
             with request.urlopen(req, timeout=3) as resp:
                 return 200 <= resp.status < 300
-        except Exception:
-            return shutil.which("ollama") is not None
+        except error.HTTPError as exc:
+            # An HTTP response proves that the server is reachable, even when
+            # it rejects this endpoint due to a proxy or older Ollama version.
+            return 400 <= exc.code < 600
+        except (error.URLError, OSError, TimeoutError):
+            return False
 
     @staticmethod
     def list_local_models(base_url: str = "http://127.0.0.1:11434") -> list[str]:
