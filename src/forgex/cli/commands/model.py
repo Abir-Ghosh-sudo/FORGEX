@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from typing import Any
@@ -11,7 +12,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from forgex.config import get_settings
+from forgex.config import ConfigurationManager, get_settings
 from forgex.models.manager import ModelManager
 
 app = typer.Typer(
@@ -42,6 +43,7 @@ def _run_ollama(arguments: list[str]) -> subprocess.CompletedProcess[str]:
         text=True,
         timeout=30,
         check=False,
+        env={**os.environ, "OLLAMA_HOST": _get_model_settings().ollama_base_url},
     )
 
 
