@@ -93,3 +93,31 @@ def test_workspace_rag_refresh_rebuilds_cached_document_frequencies(tmp_path):
     assert rag.retrieve("authorize payment")
     assert "authorize" in rag._document_frequency
     assert "authenticate" not in rag._document_frequency
+
+def test_workspace_rag_file_limit_counts_only_indexable_files(tmp_path):
+    (tmp_path / "00_large.py").write_text("x" * 200, encoding="utf-8")
+    (tmp_path / "01_binary.png").write_bytes(b"\\x89PNG")
+    (tmp_path / "02_target.py").write_text(
+        "def authenticate_user(): return verify_jwt()",
+        encoding="utf-8",
+    )
+    rag = WorkspaceRAG(tmp_path, max_files=1, max_file_bytes=100)
+
+    results = rag.retrieve("authenticate verify jwt", top_k=3)
+
+    assert results
+    assert results[0].source == "02_target.py"
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"chunk_size": 0},
+        {"chunk_size": 10, "chunk_overlap": 10},
+        {"max_files": 0},
+        {"max_file_bytes": 0},
+    ],
+)
+def test_workspace_rag_rejects_invalid_index_limits(tmp_path, kwargs):
+    with pytest.raises(ValueError):
+        WorkspaceRAG(tmp_path, **kwargs)
