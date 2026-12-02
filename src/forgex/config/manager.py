@@ -10,8 +10,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from pydantic import ValidationError
 from platformdirs import user_config_dir
+from pydantic import ValidationError
 
 from forgex.config.settings import (
     ForgexSettings,
