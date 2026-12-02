@@ -117,7 +117,12 @@ class OllamaProvider(BaseModelProvider):
                 raise
             logger.debug("Ollama HTTP endpoint unavailable; trying CLI: %s", http_exc)
         except Exception as http_exc:
-            logger.debug("Ollama HTTP generation failed, trying CLI: %s", http_exc)
+            # Fallback only for daemon connection failures; malformed response
+            # and server errors must remain visible and must not repeat inference.
+            raise ModelInferenceError(
+                f"Invalid Ollama HTTP response: {http_exc}",
+                provider=self.provider_name,
+            ) from http_exc
 
         try:
             return self._chat_cli(messages, **kwargs)
@@ -201,8 +206,14 @@ class OllamaProvider(BaseModelProvider):
                     model=self.model_name,
                 )
             raise ModelInferenceError(err, provider=self.provider_name)
+        output = (proc.stdout or "").strip()
+        if not output:
+            raise ModelInferenceError(
+                "Ollama CLI returned an empty assistant response.",
+                provider=self.provider_name,
+            )
         return GenerationResult(
-            text=(proc.stdout or "").strip(),
+            text=output,
             model=self.model_name,
             provider=self.provider_name,
             finish_reason="stop",
