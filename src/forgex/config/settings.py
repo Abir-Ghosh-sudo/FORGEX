@@ -181,6 +181,8 @@ class ForgexSettings(BaseSettings):
         case_sensitive=False,
         extra="ignore",
         validate_assignment=True,
+        json_file=str(Path(user_config_dir("FORGEX", "FORGEX")) / "config.json"),
+        json_file_encoding="utf-8",
     )
 
     app: ApplicationSettings = Field(default_factory=ApplicationSettings)
