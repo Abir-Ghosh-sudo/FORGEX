@@ -172,3 +172,23 @@ def test_context_assembler_skips_oversized_focus_file_and_keeps_later_files(tmp_
 
     assert "### Focus file: small.py" in context
     assert "important_function" in context
+
+
+
+def test_context_assembler_skips_oversized_rag_chunk_but_keeps_later_fit(
+    tmp_path, monkeypatch
+):
+    from forgex.context.rag import RetrievedChunk
+
+    assembler = ContextAssembler(tmp_path)
+    chunks = [
+        RetrievedChunk("large " * 500, "large.py", 0, 0.99),
+        RetrievedChunk("compact relevant code", "small.py", 0, 0.80),
+    ]
+    monkeypatch.setattr(assembler.rag, "retrieve", lambda *args, **kwargs: chunks)
+
+    context = assembler.assemble(task="retrieve code", max_tokens=512)
+
+    assert "Retrieved source: large.py" not in context
+    assert "Retrieved source: small.py" in context
+    assert "compact relevant code" in context
