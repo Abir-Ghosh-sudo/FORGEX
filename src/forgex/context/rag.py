@@ -280,6 +280,8 @@ class WorkspaceRAG:
                 continue
             try:
                 stat = path.stat()
+            except OSError:
+                continue
             if stat.st_size > self.max_file_bytes:
                 continue
             signature.append((relative, stat.st_size, stat.st_mtime_ns))
