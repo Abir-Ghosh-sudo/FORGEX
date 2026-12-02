@@ -117,7 +117,13 @@ class OllamaProvider(BaseModelProvider):
                 raise
             logger.debug("Ollama HTTP endpoint unavailable; trying CLI: %s", http_exc)
         except Exception as http_exc:
-            logger.debug("Ollama HTTP generation failed, trying CLI: %s", http_exc)
+            # Do not silently retry malformed responses or server-side failures
+            # through the CLI. A second inference can be expensive and obscure
+            # the original failure; fallback is reserved for daemon unavailability.
+            raise ModelInferenceError(
+                f"Invalid Ollama HTTP response: {http_exc}",
+                provider=self.provider_name,
+            ) from http_exc
 
         try:
             return self._chat_cli(messages, **kwargs)
@@ -183,14 +189,20 @@ class OllamaProvider(BaseModelProvider):
                 provider=self.provider_name,
             )
         prompt = self._messages_to_prompt(messages)
-        proc = subprocess.run(
-            [executable, "run", self.model_name, prompt],
-            capture_output=True,
-            text=True,
-            timeout=max(10, int(self.request_timeout_seconds)),
-            check=False,
-            env={**os.environ, "OLLAMA_HOST": self.base_url},
-        )
+        try:
+            proc = subprocess.run(
+                [executable, "run", self.model_name],
+                input=prompt,
+                capture_output=True,
+                text=True,
+                timeout=max(10, int(self.request_timeout_seconds)),
+                check=False,
+                env={**os.environ, "OLLAMA_HOST": self.base_url},
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ModelInferenceError(
+                f"Ollama CLI execution failed: {exc}", provider=self.provider_name
+            ) from exc
         if proc.returncode != 0:
             err = (proc.stderr or proc.stdout or "Unknown Ollama error").strip()
             if "not found" in err.lower():
@@ -200,8 +212,14 @@ class OllamaProvider(BaseModelProvider):
                     model=self.model_name,
                 )
             raise ModelInferenceError(err, provider=self.provider_name)
+        output = (proc.stdout or "").strip()
+        if not output:
+            raise ModelInferenceError(
+                "Ollama CLI returned an empty assistant response.",
+                provider=self.provider_name,
+            )
         return GenerationResult(
-            text=(proc.stdout or "").strip(),
+            text=output,
             model=self.model_name,
             provider=self.provider_name,
             finish_reason="stop",
