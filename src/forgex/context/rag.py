@@ -280,9 +280,11 @@ class WorkspaceRAG:
                 continue
             try:
                 stat = path.stat()
-            if stat.st_size > self.max_file_bytes:
+                if stat.st_size > self.max_file_bytes:
+                    continue
+                signature.append((relative, stat.st_size, stat.st_mtime_ns))
+            except OSError:
                 continue
-            signature.append((relative, stat.st_size, stat.st_mtime_ns))
             if len(signature) >= self.max_files:
                 break
         return tuple(signature)
