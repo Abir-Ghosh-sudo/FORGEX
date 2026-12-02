@@ -74,9 +74,7 @@ class ModelRouter:
             model_path = None
 
         if provider == "auto":
-            provider = self._select_provider(
-                settings, model_path=model_path, model_name=model_name
-            )
+            provider = self._select_provider(settings, model_path=model_path, model_name=model_name)
 
         provider = self._normalize_provider(provider)
         self._validate_provider(provider)
