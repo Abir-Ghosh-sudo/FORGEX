@@ -125,3 +125,43 @@ def test_list_models_returns_empty_api_result_without_cli(monkeypatch: pytest.Mo
     monkeypatch.setattr("forgex.models.providers.ollama.shutil.which", lambda _: None)
 
     assert OllamaProvider.list_local_models("http://remote:11434") == []
+
+
+def test_http_response_failure_does_not_trigger_cli_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = OllamaProvider(model_name="coder:latest")
+    monkeypatch.setattr(
+        provider,
+        "_chat_http",
+        lambda _: (_ for _ in ()).throw(RuntimeError("invalid JSON response")),
+    )
+    called = False
+
+    def cli(*args, **kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("CLI must not retry an invalid HTTP response")
+
+    monkeypatch.setattr(provider, "_chat_cli", cli)
+    with pytest.raises(ModelInferenceError, match="Invalid Ollama HTTP response"):
+        provider._generate_sync([ModelMessage(role="user", content="hello")])
+    assert called is False
+
+
+def test_cli_generation_passes_prompt_via_stdin(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = OllamaProvider(model_name="coder:latest")
+    monkeypatch.setattr("forgex.models.providers.ollama.shutil.which", lambda _: "/bin/ollama")
+    captured = {}
+
+    def fake_run(command, **kwargs):
+        captured["command"] = command
+        captured["input"] = kwargs["input"]
+        return type("Proc", (), {"returncode": 0, "stdout": "answer", "stderr": ""})()
+
+    monkeypatch.setattr("forgex.models.providers.ollama.subprocess.run", fake_run)
+    result = provider._chat_cli([ModelMessage(role="user", content="x" * 50000)])
+
+    assert captured["command"] == ["/bin/ollama", "run", "coder:latest"]
+    assert len(captured["input"]) > 50000
+    assert result.text == "answer"
