@@ -74,7 +74,9 @@ class ModelRouter:
             model_path = None
 
         if provider == "auto":
-            provider = self._select_provider(settings, model_path=model_path)
+            provider = self._select_provider(
+                settings, model_path=model_path, model_name=model_name
+            )
 
         provider = self._normalize_provider(provider)
         self._validate_provider(provider)
@@ -105,6 +107,7 @@ class ModelRouter:
         settings: ModelSettings,
         *,
         model_path: Path | None,
+        model_name: str | None = None,
     ) -> str:
         if model_path:
             suffix = model_path.suffix.lower()
@@ -116,7 +119,7 @@ class ModelRouter:
             return "ollama"
         # Ollama tags such as qwen2.5-coder:1.5b are not Hugging Face repo IDs.
         # Route them to Ollama even when only a configured daemon is available.
-        if ":" in settings.model_name:
+        if ":" in (model_name or settings.model_name):
             return "ollama"
         if self._module_available("llama_cpp") and model_path:
             return "llama_cpp"
