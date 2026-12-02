@@ -171,6 +171,11 @@ class OllamaProvider(BaseModelProvider):
                 provider=self.provider_name,
             ) from exc
         except error.URLError as exc:
+            if isinstance(exc.reason, TimeoutError) or "timed out" in str(exc.reason).lower():
+                raise ModelInferenceError(
+                    f"Ollama request timed out at {self.base_url}: {exc}",
+                    provider=self.provider_name,
+                ) from exc
             raise ModelInferenceError(
                 f"Cannot reach Ollama at {self.base_url}: {exc}",
                 provider=self.provider_name,
