@@ -114,3 +114,14 @@ def test_missing_model_does_not_trigger_cli_fallback(monkeypatch: pytest.MonkeyP
         provider._generate_sync([ModelMessage(role="user", content="hi")])
 
     assert called is False
+
+
+
+def test_list_models_returns_empty_api_result_without_cli(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "forgex.models.providers.ollama.request.urlopen",
+        lambda *args, **kwargs: FakeResponse(b'{"models":[]}'),
+    )
+    monkeypatch.setattr("forgex.models.providers.ollama.shutil.which", lambda _: None)
+
+    assert OllamaProvider.list_local_models("http://remote:11434") == []
