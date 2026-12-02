@@ -116,9 +116,6 @@ class OllamaProvider(BaseModelProvider):
             if "Cannot reach Ollama at " not in str(http_exc):
                 raise
             logger.debug("Ollama HTTP endpoint unavailable; trying CLI: %s", http_exc)
-        except Exception as http_exc:
-            logger.debug("Ollama HTTP generation failed, trying CLI: %s", http_exc)
-
         try:
             return self._chat_cli(messages, **kwargs)
         except ModelNotFoundError:
@@ -168,6 +165,11 @@ class OllamaProvider(BaseModelProvider):
         except error.URLError as exc:
             raise ModelInferenceError(
                 f"Cannot reach Ollama at {self.base_url}: {exc}",
+                provider=self.provider_name,
+            ) from exc
+        except json.JSONDecodeError as exc:
+            raise ModelInferenceError(
+                "Invalid Ollama HTTP response (expected JSON).",
                 provider=self.provider_name,
             ) from exc
 
