@@ -233,3 +233,25 @@ def test_cli_generation_rejects_empty_response(monkeypatch: pytest.MonkeyPatch) 
     )
     with pytest.raises(ModelInferenceError, match="empty assistant response"):
         provider._chat_cli([ModelMessage(role="user", content="hello")])
+
+
+
+def test_ollama_timeout_does_not_repeat_generation_through_cli(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = OllamaProvider(model_name="coder:latest")
+    monkeypatch.setattr(
+        "forgex.models.providers.ollama.request.urlopen",
+        lambda *args, **kwargs: (_ for _ in ()).throw(URLError(TimeoutError("timed out"))),
+    )
+    called = False
+
+    def cli(*args, **kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("A timed-out generation must not be retried")
+
+    monkeypatch.setattr(provider, "_chat_cli", cli)
+    with pytest.raises(ModelInferenceError, match="request timed out"):
+        provider._generate_sync([ModelMessage(role="user", content="hello")])
+    assert called is False
