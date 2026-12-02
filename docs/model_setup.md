@@ -27,6 +27,25 @@ forgex model use ollama <installed-model-name>
 FORGEX does not silently download models on startup. If a configured model is
 missing, the CLI reports the exact pull command and available-model commands.
 
+### Specialist models (multi-model workflow)
+
+The Planner, Coder, Reviewer, and Tester can use separate Ollama model tags. The
+current defaults are `qwen2.5:3b` for planning, `qwen2.5-coder:1.5b` for coding
+and testing, and `qwen2.5-coder:3b` for review. Install the optional specialist
+models once; otherwise FORGEX falls back to the configured default model when a
+specialist tag is missing:
+
+```bash
+forgex model pull qwen2.5:3b
+forgex model pull qwen2.5-coder:3b
+forgex model pull qwen2.5-coder:1.5b
+forgex model status
+```
+
+`forgex model use ollama <tag>` now saves the selected default in the FORGEX
+configuration file. The model commands honor `FORGEX_MODEL__OLLAMA_BASE_URL`, so
+they can list/pull from a configured Ollama endpoint as well as a local daemon.
+
 
 ### llama.cpp (GGUF)
 
