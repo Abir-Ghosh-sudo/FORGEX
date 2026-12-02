@@ -33,9 +33,9 @@ class ConfigurationManager:
         *,
         settings: ForgexSettings | None = None,
     ) -> None:
-        self.config_dir = Path(
-            config_dir or user_config_dir("FORGEX", "FORGEX")
-        ).expanduser().resolve()
+        self.config_dir = (
+            Path(config_dir or user_config_dir("FORGEX", "FORGEX")).expanduser().resolve()
+        )
         self.config_file = self.config_dir / self.CONFIG_FILENAME
         self._settings = settings
 
