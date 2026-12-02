@@ -43,8 +43,13 @@ forgex model status
 ```
 
 `forgex model use ollama <tag>` now saves the selected default in the FORGEX
-configuration file. The model commands honor `FORGEX_MODEL__OLLAMA_BASE_URL`, so
-they can list/pull from a configured Ollama endpoint as well as a local daemon.
+configuration file. The default Ollama `keep_alive=0` unloads each specialist
+model after its response, and `num_batch=64` limits peak memory; this favors
+stability on smaller machines over warm-model latency. Override these in `.env`
+with `FORGEX_MODEL__OLLAMA_KEEP_ALIVE=2m` and
+`FORGEX_MODEL__OLLAMA_NUM_BATCH=128` if your hardware has enough RAM/VRAM.
+The model commands honor `FORGEX_MODEL__OLLAMA_BASE_URL`, so they can list/pull
+from a configured Ollama endpoint as well as a local daemon.
 
 
 ### llama.cpp (GGUF)
