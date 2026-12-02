@@ -32,12 +32,14 @@ class OllamaProvider(BaseModelProvider):
         *,
         base_url: str = "http://127.0.0.1:11434",
         num_threads: int = 4,
-        keep_alive: str = "2m",
+        num_batch: int = 64,
+        keep_alive: str = "0",
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
         self.base_url = (base_url or "http://127.0.0.1:11434").rstrip("/")
         self.num_threads = max(1, int(num_threads))
+        self.num_batch = max(1, int(num_batch))
         self.keep_alive = keep_alive
 
     @property
@@ -76,7 +78,7 @@ class OllamaProvider(BaseModelProvider):
                 "num_predict": kwargs.get("max_output_tokens", self.max_output_tokens),
                 "num_ctx": kwargs.get("context_window", self.context_window),
                 "num_thread": self.num_threads,
-                "num_batch": 128,
+                "num_batch": self.num_batch,
             },
         }
 
