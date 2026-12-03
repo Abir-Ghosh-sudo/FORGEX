@@ -44,8 +44,7 @@ class ChangeValidator:
         """Validate a proposed file change."""
         result = ChangeValidationResult(valid=True)
         try:
-            resolved_path = self._resolver.resolve(file_path)
-            path = resolved_path.absolute
+            self._resolver.resolve(file_path)
         except (PathSecurityError, OSError, ValueError, TypeError) as exc:
             result.errors.append(f"Invalid or unsafe change path: {file_path}: {exc}")
             result.valid = False
