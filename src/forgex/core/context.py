@@ -132,9 +132,13 @@ class ApplicationContext:
         await self.event_bus.close()
 
         for name, service in reversed(list(self._services.items())):
-            close_method = getattr(service, "close", None)
+            # Async clients/providers must be awaited to release sockets and
+            # native resources. Keep sync close as a compatibility fallback.
+            close_method = getattr(service, "aclose", None)
+            if not callable(close_method):
+                close_method = getattr(service, "close", None)
 
-            if close_method is None:
+            if not callable(close_method):
                 continue
 
             try:
