@@ -254,21 +254,21 @@ class ForgexApplication:
         try:
             if self._started:
                 await self.lifecycle.shutdown()
-        finally:
-            try:
-                await self.terminal_executor.close(wait=True)
-            finally:
-                try:
-                    await self.process_supervisor.shutdown()
-                finally:
-                    try:
-                        await self.context.close()
-                    finally:
-                        # Registered services are closed by ApplicationContext.
-                        # Do not close model_manager a second time here.
-                        self._started = False
-                        self._shutdown = True
+        except Exception:
+            logger.exception("Application lifecycle shutdown failed.")
 
+        for name, cleanup in (
+            ("terminal executor", lambda: self.terminal_executor.close(wait=True)),
+            ("process supervisor", self.process_supervisor.shutdown),
+            ("application context", self.context.close),
+        ):
+            try:
+                await cleanup()
+            except Exception:
+                logger.exception("Failed to close %s during shutdown.", name)
+
+        self._started = False
+        self._shutdown = True
         logger.info("FORGEX application shut down.")
 
     async def close(self) -> None:
