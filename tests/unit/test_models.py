@@ -316,3 +316,24 @@ def test_auto_router_detects_ollama_role_model_override(monkeypatch):
 
     assert route.provider == "ollama"
     assert route.model_name == "qwen2.5:3b"
+
+
+@pytest.mark.asyncio
+async def test_openai_compatible_aclose_releases_async_http_client():
+    from forgex.models.providers.openai_compatible import OpenAICompatibleProvider
+
+    provider = OpenAICompatibleProvider(model_name="test-model")
+
+    class AsyncClient:
+        closed = False
+
+        async def aclose(self):
+            self.closed = True
+
+    client = AsyncClient()
+    provider._async_client = client
+
+    await provider.aclose()
+
+    assert client.closed
+    assert provider._async_client is None
