@@ -164,7 +164,7 @@ class WorkspaceRAG:
         self.max_file_bytes = max_file_bytes
         self._index: list[tuple[str, int, str, Counter[str]]] | None = None
         self._document_frequency: Counter[str] | None = None
-        self._signature: tuple[tuple[str, int, int], ...] | None = None
+        self._signature: tuple[tuple[str, int, int, int], ...] | None = None
 
     @staticmethod
     def _tokens(text: str) -> Counter[str]:
@@ -172,7 +172,15 @@ class WorkspaceRAG:
         # source symbols such as authenticate_user and verify_jwt.
         tokens: list[str] = []
         for token in _TOKEN_RE.findall(text):
-            tokens.extend(part for part in token.lower().split("_") if len(part) > 1)
+            # Normalize camelCase and acronym boundaries as well as snake_case.
+            expanded = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\\1 \\2", token)
+            expanded = re.sub(r"([a-z0-9])([A-Z])", r"\\1 \\2", expanded)
+            tokens.extend(
+                part.lower()
+                for segment in expanded.split()
+                for part in segment.split("_")
+                if len(part) > 1
+            )
         return Counter(tokens)
 
     def retrieve(self, query: str, *, top_k: int = 6) -> list[RetrievedChunk]:
@@ -268,9 +276,9 @@ class WorkspaceRAG:
         self._document_frequency = None
         self._signature = None
 
-    def _workspace_signature(self) -> tuple[tuple[str, int, int], ...]:
+    def _workspace_signature(self) -> tuple[tuple[str, int, int, int], ...]:
         """Detect additions, deletions, and modifications to indexed files."""
-        signature: list[tuple[str, int, int]] = []
+        signature: list[tuple[str, int, int, int]] = []
         scan_limit = max(self.max_files, min(20_000, self.max_files * 50))
         for relative in self.retriever.find("*", max_results=scan_limit):
             path = self.workspace / relative
@@ -284,7 +292,7 @@ class WorkspaceRAG:
                 continue
             if stat.st_size > self.max_file_bytes:
                 continue
-            signature.append((relative, stat.st_size, stat.st_mtime_ns))
+            signature.append((relative, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
             if len(signature) >= self.max_files:
                 break
         return tuple(signature)
