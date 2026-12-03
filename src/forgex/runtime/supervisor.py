@@ -112,27 +112,26 @@ class ProcessSupervisor:
         started = time.monotonic()
 
         async with self.resources.process_slot():
-            if self._closed:
-                raise RuntimeError("Process supervisor is closed.")
-
-            process = await self._spawn(
-                argv,
-                cwd=working_directory,
-                env=env,
-            )
-
-            output = ProcessOutputBuffer(
-                max_bytes_per_stream=self.limits.max_output_bytes // 2 or 1
-            )
-
-            entry = _ProcessEntry(
-                process=process,
-                state=SupervisedProcessState.RUNNING,
-                started_at=started,
-                output=output,
-            )
-
+            # Serialize process creation/registration with shutdown. Otherwise
+            # shutdown could snapshot the registry while spawn is in flight and
+            # leave the just-created child running after the supervisor closes.
             async with self._lock:
+                if self._closed:
+                    raise RuntimeError("Process supervisor is closed.")
+                process = await self._spawn(
+                    argv,
+                    cwd=working_directory,
+                    env=env,
+                )
+                output = ProcessOutputBuffer(
+                    max_bytes_per_stream=self.limits.max_output_bytes // 2 or 1
+                )
+                entry = _ProcessEntry(
+                    process=process,
+                    state=SupervisedProcessState.RUNNING,
+                    started_at=started,
+                    output=output,
+                )
                 self._processes[process_id] = entry
 
             try:
@@ -312,9 +311,8 @@ class ProcessSupervisor:
     async def shutdown(self) -> None:
         """Stop accepting work and terminate active processes."""
 
-        self._closed = True
-
         async with self._lock:
+            self._closed = True
             entries = list(self._processes.values())
 
         await asyncio.gather(
