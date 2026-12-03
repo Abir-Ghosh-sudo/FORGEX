@@ -265,11 +265,8 @@ class ForgexApplication:
                         await self.context.close()
                     finally:
                         try:
-                            if self.model_manager is not None:
-                                close = getattr(self.model_manager, "close", None)
-                                if callable(close):
-                                    close()
-                        finally:
+                            # Registered services are closed by ApplicationContext.
+                            # Do not close model_manager a second time here.
                             self._started = False
                             self._shutdown = True
 
