@@ -33,7 +33,7 @@ class OllamaProvider(BaseModelProvider):
         base_url: str = "http://127.0.0.1:11434",
         num_threads: int = 4,
         num_batch: int = 64,
-        keep_alive: str = "0",
+        keep_alive: str = "5m",
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
