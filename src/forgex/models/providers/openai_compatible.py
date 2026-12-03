@@ -173,6 +173,7 @@ class OpenAICompatibleProvider(BaseModelProvider):
         if self._client is not None:
             self._client.close()
             self._client = None
+        super().close()
 
     async def aclose(self) -> None:
         """Close both sync and async HTTP clients without leaking transports."""
