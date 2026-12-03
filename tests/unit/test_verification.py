@@ -64,3 +64,55 @@ class TestResultVerifier:
         v = ResultVerifier()
         r = v.verify_test_result(10, 8, 2, 0)
         assert r.verified is False
+
+
+def test_code_verifier_rejects_path_outside_workspace(tmp_path):
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "workspace-escape" / "secret.py"
+    workspace.mkdir()
+    outside.parent.mkdir()
+    outside.write_text("valid = True\n", encoding="utf-8")
+
+    result = CodeVerifier(workspace).verify_python_file(outside)
+
+    assert result.passed is False
+    assert any("unsafe verification path" in error.lower() for error in result.errors)
+
+
+def test_change_validator_rejects_workspace_prefix_escape(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    validator = ChangeValidator(workspace)
+
+    result = validator.validate_change(
+        "../workspace-escape/secret.py", "old", "new"
+    )
+
+    assert result.valid is False
+    assert result.errors
+
+
+def test_change_validator_rejects_absolute_path_outside_workspace(tmp_path):
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "outside.py"
+    workspace.mkdir()
+    outside.write_text("x = 1\n", encoding="utf-8")
+
+    result = ChangeValidator(workspace).validate_change(str(outside), "old", "new")
+
+    assert result.valid is False
+    assert result.errors
+
+
+def test_verify_test_result_rejects_zero_tests():
+    result = ResultVerifier().verify_test_result(0, 0, 0, 0)
+
+    assert result.verified is False
+    assert any("no tests were executed" in error.lower() for error in result.errors)
+
+
+def test_verify_test_result_rejects_inconsistent_counts():
+    result = ResultVerifier().verify_test_result(3, 4, 0, 0)
+
+    assert result.verified is False
+    assert result.errors

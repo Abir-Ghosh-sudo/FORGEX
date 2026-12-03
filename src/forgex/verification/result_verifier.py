@@ -68,14 +68,22 @@ class ResultVerifier:
         errors: int,
     ) -> ExecutionVerificationResult:
         """Verify test execution results."""
-        result = ExecutionVerificationResult(verified=(failed == 0 and errors == 0))
+        counts_valid = (
+            total > 0
+            and passed >= 0
+            and failed >= 0
+            and errors >= 0
+            and passed + failed + errors <= total
+        )
+        all_passed = counts_valid and failed == 0 and errors == 0
+        result = ExecutionVerificationResult(verified=all_passed)
 
-        result.checks.append({"name": "total_tests", "passed": total > 0, "detail": str(total)})
+        result.checks.append({"name": "total_tests", "passed": counts_valid, "detail": str(total)})
         result.checks.append(
             {
                 "name": "all_passed",
-                "passed": failed == 0 and errors == 0,
-                "detail": f"passed={passed}, failed={failed}, errors={errors}",
+                "passed": all_passed,
+                "detail": f"passed={passed}, failed={failed}, errors={errors}, total={total}",
             }
         )
 
@@ -83,6 +91,10 @@ class ResultVerifier:
             result.errors.append(f"{failed} test(s) failed.")
         if errors > 0:
             result.errors.append(f"{errors} test(s) errored.")
+        if not counts_valid:
+            result.errors.append(
+                "Test counts are invalid or no tests were executed; verification is inconclusive."
+            )
 
         return result
 

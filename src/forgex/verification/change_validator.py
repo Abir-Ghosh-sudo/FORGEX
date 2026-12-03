@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from forgex.tools.filesystem.paths import PathSecurityError, WorkspacePathResolver
+
 logger = logging.getLogger(__name__)
 
 
@@ -28,6 +30,10 @@ class ChangeValidator:
 
     def __init__(self, workspace: str | Path) -> None:
         self.workspace = Path(workspace).expanduser().resolve()
+        self._resolver = WorkspacePathResolver(
+            self.workspace,
+            allow_absolute_paths=True,
+        )
 
     def validate_change(
         self,
@@ -37,7 +43,12 @@ class ChangeValidator:
     ) -> ChangeValidationResult:
         """Validate a proposed file change."""
         result = ChangeValidationResult(valid=True)
-        path = self.workspace / file_path
+        try:
+            self._resolver.resolve(file_path)
+        except (PathSecurityError, OSError, ValueError, TypeError) as exc:
+            result.errors.append(f"Invalid or unsafe change path: {file_path}: {exc}")
+            result.valid = False
+            return result
 
         if not old_content and not new_content:
             result.errors.append("Both old and new content are empty.")
@@ -47,16 +58,6 @@ class ChangeValidator:
         if old_content == new_content:
             result.warnings.append("Old and new content are identical.")
             return result
-
-        # Check for path traversal
-        try:
-            resolved = path.resolve()
-            if not str(resolved).startswith(str(self.workspace.resolve())):
-                result.errors.append(f"Path traversal detected: {file_path}")
-                result.valid = False
-        except Exception as exc:
-            result.errors.append(f"Path resolution failed: {exc}")
-            result.valid = False
 
         result.changes.append(
             {
