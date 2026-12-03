@@ -338,7 +338,10 @@ class OllamaProvider(BaseModelProvider):
             detail = exc.read().decode("utf-8", errors="replace").strip()
             return False, detail or f"Ollama pull failed with HTTP {exc.code}."
         except error.URLError as api_exc:
-            if isinstance(api_exc.reason, TimeoutError) or "timed out" in str(api_exc.reason).lower():
+            timed_out = isinstance(api_exc.reason, TimeoutError) or (
+                "timed out" in str(api_exc.reason).lower()
+            )
+            if timed_out:
                 return False, f"Ollama pull timed out at {url}: {api_exc}"
             executable = shutil.which("ollama")
             if not executable:
