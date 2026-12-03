@@ -255,3 +255,32 @@ def test_ollama_timeout_does_not_repeat_generation_through_cli(
     with pytest.raises(ModelInferenceError, match="request timed out"):
         provider._generate_sync([ModelMessage(role="user", content="hello")])
     assert called is False
+
+def test_generation_payload_keeps_model_warm_and_respects_runtime_options(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = OllamaProvider(
+        model_name="coder:latest",
+        keep_alive="5m",
+        context_window=4096,
+        max_output_tokens=768,
+    )
+    captured: dict[str, object] = {}
+
+    def fake_chat(payload):
+        captured.update(payload)
+        return {"message": {"content": "ok"}, "model": "coder:latest"}
+
+    monkeypatch.setattr(provider, "_chat_http", fake_chat)
+    result = provider._generate_sync(
+        [ModelMessage(role="user", content="hello")],
+        max_output_tokens=256,
+        context_window=2048,
+        temperature=0.1,
+    )
+
+    assert result.text == "ok"
+    assert captured["keep_alive"] == "5m"
+    assert captured["options"]["num_predict"] == 256
+    assert captured["options"]["num_ctx"] == 2048
+    assert captured["options"]["temperature"] == 0.1
