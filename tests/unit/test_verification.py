@@ -102,3 +102,17 @@ def test_change_validator_rejects_absolute_path_outside_workspace(tmp_path):
 
     assert result.valid is False
     assert result.errors
+
+
+def test_verify_test_result_rejects_zero_tests():
+    result = ResultVerifier().verify_test_result(0, 0, 0, 0)
+
+    assert result.verified is False
+    assert any("no tests were executed" in error.lower() for error in result.errors)
+
+
+def test_verify_test_result_rejects_inconsistent_counts():
+    result = ResultVerifier().verify_test_result(3, 4, 0, 0)
+
+    assert result.verified is False
+    assert result.errors
