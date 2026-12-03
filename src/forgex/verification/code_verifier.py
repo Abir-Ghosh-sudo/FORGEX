@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from forgex.tools.filesystem.paths import PathSecurityError, WorkspacePathResolver
+
 logger = logging.getLogger(__name__)
 
 
@@ -41,11 +43,19 @@ class CodeVerifier:
 
     def __init__(self, workspace: str | Path) -> None:
         self.workspace = Path(workspace).expanduser().resolve()
+        self._resolver = WorkspacePathResolver(
+            self.workspace,
+            allow_absolute_paths=True,
+        )
 
     def verify_python_file(self, file_path: str | Path) -> VerificationResult:
         """Verify a Python file for syntax errors."""
         result = VerificationResult(passed=True)
-        path = Path(file_path)
+        try:
+            path = self._resolver.resolve(file_path, must_exist=True).absolute
+        except (PathSecurityError, OSError, ValueError, TypeError) as exc:
+            result.add_error(f"Invalid or unsafe verification path: {file_path}: {exc}")
+            return result
         if not path.exists():
             result.add_error(f"File not found: {path}")
             return result
@@ -73,7 +83,12 @@ class CodeVerifier:
 
     def verify_file(self, file_path: str | Path) -> VerificationResult:
         """Verify a file based on its extension."""
-        path = Path(file_path)
+        try:
+            path = self._resolver.resolve(file_path, must_exist=True).absolute
+        except (PathSecurityError, OSError, ValueError, TypeError) as exc:
+            result = VerificationResult(passed=True)
+            result.add_error(f"Invalid or unsafe verification path: {file_path}: {exc}")
+            return result
         if path.suffix == ".py":
             return self.verify_python_file(path)
         result = VerificationResult(passed=True)
@@ -86,7 +101,9 @@ class CodeVerifier:
         try:
             ignored_dirs = {".git", ".venv", "__pycache__", "node_modules", "build"}
             for p in self.workspace.rglob("*.py"):
-                if any(part in ignored_dirs for part in p.parts):
+                if p.is_symlink():
+                    continue
+                if any(part in ignored_dirs for part in p.relative_to(self.workspace).parts):
                     continue
                 file_result = self.verify_file(p)
                 if not file_result.passed:
