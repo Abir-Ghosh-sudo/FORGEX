@@ -216,3 +216,14 @@ def test_chroma_ingest_upserts_before_deleting_superseded_chunks(tmp_path, monke
     assert collection.events == ["upsert", "delete"]
     assert "old" not in collection.records
     assert len(collection.records) == 1
+
+def test_workspace_rag_matches_camel_case_symbols(tmp_path):
+    (tmp_path / "auth.py").write_text(
+        "def authenticateUser(token): return verifyJWT(token)",
+        encoding="utf-8",
+    )
+
+    results = WorkspaceRAG(tmp_path).retrieve("authenticate user verify jwt", top_k=3)
+
+    assert results
+    assert results[0].source == "auth.py"
