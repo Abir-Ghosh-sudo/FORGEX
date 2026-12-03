@@ -262,6 +262,10 @@ class WorkspaceRAG:
                 query_weight[term] * matched_count for term, matched_count in matched.items()
             )
             precision = matched_weight / max(1e-9, total_query_weight)
+            # Reject weak partial matches: a shared token like "marker" must
+            # not satisfy a query for a distinct newly-added identifier.
+            if precision < 0.35:
+                continue
             coverage = sum(matched.values()) / max(1, sum(terms.values()))
             path_terms = self._tokens(relative)
             filename_bonus = 0.08 if any(term in path_terms for term in query_terms) else 0.0
