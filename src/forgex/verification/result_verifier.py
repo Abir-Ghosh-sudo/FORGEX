@@ -78,9 +78,7 @@ class ResultVerifier:
         all_passed = counts_valid and failed == 0 and errors == 0
         result = ExecutionVerificationResult(verified=all_passed)
 
-        result.checks.append(
-            {"name": "total_tests", "passed": counts_valid, "detail": str(total)}
-        )
+        result.checks.append({"name": "total_tests", "passed": counts_valid, "detail": str(total)})
         result.checks.append(
             {
                 "name": "all_passed",
