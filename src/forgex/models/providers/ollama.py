@@ -30,13 +30,14 @@ class OllamaProvider(BaseModelProvider):
     def __init__(
         self,
         *,
+        model_name: str = "default",
         base_url: str = "http://127.0.0.1:11434",
         num_threads: int = 4,
         num_batch: int = 64,
-        keep_alive: str = "5m",
+        keep_alive: str = "0",
         **kwargs: Any,
     ) -> None:
-        super().__init__(**kwargs)
+        super().__init__(model_name=model_name, **kwargs)
         self.base_url = (base_url or "http://127.0.0.1:11434").rstrip("/")
         self.num_threads = max(1, int(num_threads))
         self.num_batch = max(1, int(num_batch))
