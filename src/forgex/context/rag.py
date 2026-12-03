@@ -173,8 +173,8 @@ class WorkspaceRAG:
         tokens: list[str] = []
         for token in _TOKEN_RE.findall(text):
             # Normalize camelCase and acronym boundaries as well as snake_case.
-            expanded = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\\1 \\2", token)
-            expanded = re.sub(r"([a-z0-9])([A-Z])", r"\\1 \\2", expanded)
+            expanded = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", token)
+            expanded = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", expanded)
             tokens.extend(
                 part.lower()
                 for segment in expanded.split()
