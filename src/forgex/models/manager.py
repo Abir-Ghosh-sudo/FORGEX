@@ -280,7 +280,25 @@ class ModelManager:
         raise ModelConfigurationError(f"Unsupported provider: {route.provider}")
 
     async def aclose(self) -> None:
-        self.close()
+        """Asynchronously release every cached provider and its transports."""
+        with self._provider_lock:
+            providers = list(self._providers.values())
+            self._providers.clear()
+            self._routes.clear()
+            self._provider = None
+            self._route = None
+
+        for provider in providers:
+            try:
+                close_async = getattr(provider, "aclose", None)
+                if callable(close_async):
+                    result = close_async()
+                    if asyncio.iscoroutine(result) or hasattr(result, "__await__"):
+                        await result
+                else:
+                    await asyncio.to_thread(provider.close)
+            except Exception:
+                logger.debug("Provider async close failed.", exc_info=True)
 
 
 __all__ = ["ModelManager"]
