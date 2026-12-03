@@ -264,11 +264,10 @@ class ForgexApplication:
                     try:
                         await self.context.close()
                     finally:
-                        try:
-                            # Registered services are closed by ApplicationContext.
-                            # Do not close model_manager a second time here.
-                            self._started = False
-                            self._shutdown = True
+                        # Registered services are closed by ApplicationContext.
+                        # Do not close model_manager a second time here.
+                        self._started = False
+                        self._shutdown = True
 
         logger.info("FORGEX application shut down.")
 
