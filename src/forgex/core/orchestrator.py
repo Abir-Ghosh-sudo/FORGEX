@@ -65,6 +65,10 @@ class WorkflowOrchestrator:
         if not self.workspace.exists() or not self.workspace.is_dir():
             raise NotADirectoryError(f"Invalid workspace: {self.workspace}")
 
+        # Keep one retrieval index alive across tasks. WorkspaceRAG invalidates
+        # it from the file signature, avoiding a full re-index for every task.
+        self._context_assembler = ContextAssembler(self.workspace)
+
         self.max_concurrency = max_concurrency
         self._semaphore = asyncio.Semaphore(max_concurrency)
 
@@ -352,9 +356,8 @@ class WorkflowOrchestrator:
                 # RAG is bounded and failure-tolerant: the task can still run
                 # when a workspace contains unreadable or unsupported files.
                 try:
-                    assembler = ContextAssembler(self.workspace)
                     repository_context = await asyncio.to_thread(
-                        assembler.assemble,
+                        self._context_assembler.assemble,
                         task=task.prompt,
                         max_tokens=8192,
                     )
